@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nabaztag – pilotage</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#7b3fe4">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* VOICE outil du quotidien, sobre / IDEA le ventre lumineux du lapin / COLOUR blanc, encre, violet Nabaztag, orange nez / TYPE systeme / LAYOUT cartes en grille */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#15161a);--card:light-dark(#fff,#1f2026);--ink:light-dark(#18181b,#ececef);--mute:light-dark(#6b6b72,#9a9aa3);--line:light-dark(#e2e0db,#30313a);--acc:#7b3fe4;--nose:#ff6a13;--ok:#1f9d55;--ko:#d33}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:18px max(4vw,14px) 6px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:26px;margin:0;line-height:1.1}h2{font-size:18px;margin:0 0 8px}
+.etat{font-size:14px;color:var(--mute)}.dot{width:12px;height:12px;border-radius:50%;background:var(--mute);display:inline-block}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px;padding:8px max(4vw,14px) 40px;max-width:1300px;margin:auto}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+label{display:block;font-size:14px;color:var(--mute);margin:8px 0 3px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
+textarea{min-height:80px;resize:vertical}input[type=range]{padding:0}input[type=checkbox]{width:auto}input[type=color]{padding:2px;height:44px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--nose);outline-offset:1px}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px;font-size:13px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.log div{border-bottom:1px solid var(--line);padding:6px 0;font-size:13px}.log b.ok{color:var(--ok)}.log b.ko{color:var(--ko)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g5{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.g5 label{text-align:center}
+.wide{grid-column:1/-1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><span class="dot" id="dot"></span><h1>Nabaztag</h1><span class="etat" id="etat">Non teste</span></header>
+<main>
+
+<section>
+<h2>Reglages</h2>
+<label for="token">Jeton API du Terrier (Parametres, Integrations)</label><input id="token" type="password" autocomplete="off">
+<label for="mac">Adresse MAC du lapin</label><input id="mac">
+<label for="ckey">Clef API Claude (facultative, pour les annonces IA)</label><input id="ckey" type="password" autocomplete="off">
+<div class="g2">
+<div><label for="model">Modele Claude</label><input id="model"></div>
+<div><label for="prenom">Prenom</label><input id="prenom"></div>
+<div><label for="lieu">Lieu meteo</label><input id="lieu"></div>
+<div><label for="maxmots">Mots max par phrase</label><input id="maxmots" type="number" min="10" max="80"></div>
+<div><label for="lat">Latitude</label><input id="lat"></div>
+<div><label for="lon">Longitude</label><input id="lon"></div>
+</div>
+<div class="row"><button class="p" id="b-save">Enregistrer</button><button id="b-test">Tester la connexion</button></div>
+<p class="note">Les reglages restent dans ce navigateur. Ne publie pas cette page sur Internet : le jeton y serait expose.</p>
+</section>
+
+<section>
+<h2>Parler</h2>
+<label for="txt">Texte</label><textarea id="txt">Bonjour Philippe !</textarea>
+<div class="row"><button class="p" id="b-speak">Dire</button></div>
+<h2 style="margin-top:14px">Le lapin raconte</h2>
+<div class="row" id="now-btns"></div>
+<p class="note">Fonctions du Terrier. Si une annonce longue se coupe, verifie la molette de volume et l'alimentation.</p>
+</section>
+
+<section>
+<h2>Radio et sons</h2>
+<label for="station">Station</label>
+<div class="row" style="margin-top:0"><select id="station" style="flex:1"><option value="">Charger la liste…</option></select><button id="b-stations">Charger</button></div>
+<label for="rurl">Ou adresse d'un flux / MP3</label><input id="rurl" list="rurl-l" placeholder="https://…">
+<datalist id="rurl-l"><option value="https://icecast.radiofrance.fr/francemusique-midfi.mp3"><option value="https://icecast.radiofrance.fr/franceinfo-midfi.mp3"><option value="https://icecast.radiofrance.fr/fip-midfi.mp3"></datalist>
+<div class="row"><button class="p" id="b-radio">Ecouter</button><button id="b-play">Jouer le MP3</button><button id="b-stop">Arreter</button></div>
+<label for="vol">Volume : <span id="volv">75</span> %</label><input type="range" id="vol" min="0" max="100" value="75">
+<div class="row"><button id="b-vol">Appliquer le volume</button></div>
+<label for="jingle">Jingle</label>
+<div class="row" style="margin-top:0"><select id="jingle" style="flex:1"><option value="">Charger la liste…</option></select><button id="b-jingles">Charger</button><button id="b-jingle">Jouer</button></div>
+</section>
+
+<section>
+<h2>Oreilles</h2>
+<label for="eg">Gauche : <span id="egv">0</span></label><input type="range" id="eg" min="0" max="16" value="0">
+<label for="ed">Droite : <span id="edv">0</span></label><input type="range" id="ed" min="0" max="16" value="0">
+<div class="row"><button class="p" id="b-ears">Envoyer</button><button data-e="0,0">Dressees</button><button data-e="10,10">Couchees</button><button data-e="0,10">Une de chaque</button><button id="b-wiggle">Fretiller</button></div>
+<h2 style="margin-top:14px">Danse</h2>
+<div class="row" style="margin-top:0"><button class="p" id="b-taichi">Tai-chi</button><button id="b-taichi-stop">Arreter</button></div>
+<div class="row"><select id="choreo" style="flex:1"><option value="">Choregraphies enregistrees…</option></select><button id="b-choreos">Charger</button><button id="b-choreo">Jouer</button></div>
+</section>
+
+<section>
+<h2>Lumieres</h2>
+<div class="g5">
+<div><label for="l-top">Nez</label><input type="color" id="l-top" value="#ff6a13"></div>
+<div><label for="l-left">Gauche</label><input type="color" id="l-left" value="#7b3fe4"></div>
+<div><label for="l-middle">Milieu</label><input type="color" id="l-middle" value="#7b3fe4"></div>
+<div><label for="l-right">Droite</label><input type="color" id="l-right" value="#7b3fe4"></div>
+<div><label for="l-bottom">Bas</label><input type="color" id="l-bottom" value="#7b3fe4"></div>
+</div>
+<div class="row"><button class="p" id="b-leds">Allumer</button><button id="b-belly-off">Eteindre le ventre</button></div>
+<div class="g2">
+<div><label for="nl-col">Veilleuse</label><input type="color" id="nl-col" value="#ffb347"></div>
+<div><label for="nl-lvl">Intensite : <span id="nlv">40</span> %</label><input type="range" id="nl-lvl" min="5" max="100" value="40"></div>
+</div>
+<div class="row"><button id="b-nl-on">Veilleuse allumee</button><button id="b-nl-off">Veilleuse eteinte</button></div>
+<label for="breath">Couleur de respiration au repos</label>
+<div class="row" style="margin-top:0"><input id="breath" placeholder="ex. violet" style="flex:1"><button id="b-breath">Appliquer</button></div>
+</section>
+
+<section>
+<h2>Nuit et meteo</h2>
+<div class="g2">
+<div><label for="n-from">Dodo a partir de</label><input type="time" id="n-from" value="22:15"></div>
+<div><label for="n-to">Reveil a</label><input type="time" id="n-to" value="06:00"></div>
+</div>
+<div class="row"><button class="p" id="b-night-on">Activer le mode nuit</button><button id="b-night-off">Couper le mode nuit</button></div>
+<label for="ville">Ville meteo du Terrier</label>
+<div class="row" style="margin-top:0"><input id="ville" value="Cannes" style="flex:1"><button id="b-ville">Regler</button></div>
+<div class="row"><button id="b-meteo-test">Voir la meteo locale</button></div>
+</section>
+
+<section class="wide">
+<h2>Annonce redigee par l'IA</h2>
+<div class="g2">
+<div><label for="a-type">Moment</label><select id="a-type"><option value="arrivee">Arrivee a la maison</option><option value="matin">Bonjour du matin</option><option value="soir">Bonne nuit</option><option value="libre">Libre</option></select></div>
+<div><label for="a-ton">Ton</label><select id="a-ton"><option>chaleureux</option><option>sobre</option><option>humoristique</option></select></div>
+</div>
+<div class="row"><label><input type="checkbox" id="a-meteo" checked> meteo et conseil</label><label><input type="checkbox" id="a-titres"> titre de l'actualite (Claude cherche sur le web)</label></div>
+<label for="a-consigne">Consigne en plus</label><input id="a-consigne" placeholder="ex. rappelle de sortir les poubelles">
+<label for="annonce">Annonce</label><textarea id="annonce"></textarea>
+<div class="row"><button id="b-gen">Rediger</button><button class="p" id="b-dire">Faire dire</button><button id="b-scen">Scenario complet</button></div>
+<p class="note">Conseils : pluie probable a plus de 50 % = parapluie ; maxi au-dessus de 25 degres et soleil = ne te couvre pas trop ; mini sous 8 degres = couvre-toi. Sans clef Claude, l'annonce suit un modele fixe. Chaque phrase est envoyee separement pour rester courte.</p>
+</section>
+
+<section class="wide">
+<h2>Requete libre</h2>
+<div class="g2"><div><label for="l-m">Methode</label><select id="l-m"><option>GET</option><option>POST</option></select></div><div><label for="l-p">Chemin</label><input id="l-p" value="/api/rabbits/{mac}/palette"></div></div>
+<label for="l-b">Corps JSON (POST)</label><textarea id="l-b" style="min-height:60px">{}</textarea>
+<div class="row"><button class="p" id="b-libre">Envoyer</button><a href="https://terrier.cyberloutre.fr/api/docs">Documentation de l'API</a></div>
+<label>Reponse</label><pre id="rep">—</pre>
+</section>
+
+<section class="wide">
+<h2>Journal</h2>
+<div class="row" style="margin-top:0"><button id="b-curl">Copier la derniere requete (curl, pour Tasker)</button><button id="b-clear">Vider</button></div>
+<div class="log" id="log"></div>
+</section>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const K='nab2.cfg';
+const F=['token','mac','ckey','model','prenom','lieu','lat','lon','maxmots'];
+const cfg={token:'',mac:'0019db01e6dd',ckey:'',model:'claude-haiku-5-5',prenom:'Philippe',lieu:'Cannes',lat:'43.5514',lon:'7.0128',maxmots:'25'};
+try{Object.assign(cfg,JSON.parse(localStorage.getItem(K)||'{}'))}catch(e){}
+F.forEach(f=>$('#'+f).value=cfg[f]);
+function save(){F.forEach(f=>cfg[f]=$('#'+f).value.trim());try{localStorage.setItem(K,JSON.stringify(cfg))}catch(e){}}
+const TER='https://terrier.cyberloutre.fr';
+const mac=()=>cfg.mac.toLowerCase().replace(/[^0-9a-f]/g,'');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+let lastCurl='';
+function log(m,p,st,txt){const ok=typeof st==='number'&&st<400;const d=document.createElement('div');d.innerHTML=`<b class="${ok?'ok':'ko'}">${esc(st)}</b> ${esc(new Date().toLocaleTimeString('fr-FR'))} ${esc(m)} ${esc(p)}<br><span>${esc(String(txt).slice(0,300))}</span>`;$('#log').prepend(d);while($('#log').children.length>40)$('#log').lastChild.remove()}
+function etat(t,ok){$('#etat').textContent=t;$('#dot').style.background=ok?'var(--ok)':'var(--ko)'}
+async function api(m,path,body){
+  save();
+  if(!cfg.token){etat('Jeton manquant',false);throw new Error('jeton')}
+  path=path.replace('{mac}',mac());
+  const o={method:m,headers:{Authorization:'Bearer '+cfg.token}};
+  if(m==='POST'){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body||{})}
+  lastCurl=`curl -X ${m} "${TER}${path}" -H "Authorization: Bearer VOTRE_JETON"`+(m==='POST'?` -H "Content-Type: application/json" -d '${o.body}'`:'');
+  let r,t;
+  try{r=await fetch(TER+path,o);t=await r.text()}catch(e){log(m,path,'ERREUR',e.message+' (reseau ou blocage du navigateur)');etat('Pas de reponse',false);throw e}
+  log(m,path,r.status,t);$('#rep').textContent=t;
+  if(!r.ok){etat(r.status===503?'Lapin hors ligne':'Erreur '+r.status,false);throw new Error(r.status+' '+t)}
+  etat('Connecte',true);
+  try{return JSON.parse(t)}catch(e){return t}
+}
+const run=f=>()=>f().catch(e=>console.warn(e));
+const on=(id,f)=>$(id).addEventListener('click',run(f));
+const R=p=>'/api/rabbits/{mac}'+p;
+
+on('#b-save',async()=>{save();etat('Reglages enregistres',true)});
+on('#b-test',()=>api('GET',R('/palette')));
+
+/* Parler */
+async function dire(t){for(const ph of decouper(t)){await api('POST',R('/speak'),{text:ph});await pause(Math.min(9000,1500+ph.length*70))}}
+function decouper(t){const max=+cfg.maxmots||25;const out=[];for(const s of t.replace(/\s+/g,' ').trim().split(/(?<=[.!?])\s+/)){const w=s.split(' ');for(let i=0;i<w.length;i+=max)out.push(w.slice(i,i+max).join(' '))}return out.filter(Boolean)}
+on('#b-speak',()=>dire($('#txt').value));
+const NOW=[['weather','Meteo'],['time','Heure'],['news','Infos'],['joke','Blague'],['story','Histoire'],['briefing','Briefing'],['compliment','Compliment'],['horoscope','Horoscope']];
+$('#now-btns').innerHTML=NOW.map(([k,l])=>`<button data-now="${k}">${l}</button>`).join('');
+document.querySelectorAll('[data-now]').forEach(b=>b.addEventListener('click',run(()=>api('POST',R('/now'),{what:b.dataset.now}))));
+
+/* Radio et sons */
+function remplir(sel,items){sel.innerHTML=items.map(([v,n])=>`<option value="${esc(v)}">${esc(n)}</option>`).join('')}
+function liste(j,cle){if(Array.isArray(j))return j.map(x=>typeof x==='string'?[x,x]:[x.key||x.id||x.name||x.slug,x.name||x.label||x.key||x.id]);if(j&&typeof j==='object'){const a=j[cle];if(a)return liste(a,cle);return Object.entries(j).map(([k,v])=>[k,typeof v==='string'?k:(v.name||v.label||k)])}return[]}
+on('#b-stations',async()=>{const j=await api('GET','/api/radios');remplir($('#station'),liste(j,'radios'))});
+on('#b-radio',()=>{const u=$('#rurl').value.trim();return api('POST',R('/radio'),u?{url:u}:{station:$('#station').value})});
+on('#b-play',()=>api('POST',R('/play'),{url:$('#rurl').value.trim()}));
+on('#b-stop',async()=>{await api('POST',R('/radio'),{stop:true}).catch(()=>{});await api('POST',R('/play'),{stop:true}).catch(()=>{})});
+$('#vol').addEventListener('input',()=>$('#volv').textContent=$('#vol').value);
+on('#b-vol',()=>api('POST',R('/volume'),{percent:+$('#vol').value}));
+on('#b-jingles',async()=>{const j=await api('GET','/api/jingles');remplir($('#jingle'),liste(j,'jingles'))});
+on('#b-jingle',()=>api('POST',R('/jingle'),{name:$('#jingle').value}));
+
+/* Oreilles et danse */
+for(const id of ['eg','ed'])$('#'+id).addEventListener('input',()=>$('#'+id+'v').textContent=$('#'+id).value);
+const ears=(l,r)=>{$('#eg').value=l;$('#ed').value=r;$('#egv').textContent=l;$('#edv').textContent=r;return api('POST',R('/ears'),{left:+l,right:+r})};
+on('#b-ears',()=>ears($('#eg').value,$('#ed').value));
+document.querySelectorAll('[data-e]').forEach(b=>b.addEventListener('click',run(()=>ears(...b.dataset.e.split(',')))));
+async function wiggle(){await ears(10,0);await pause(1500);await ears(0,10);await pause(1500);await ears(0,0)}
+on('#b-wiggle',wiggle);
+on('#b-taichi',()=>api('POST',R('/taichi'),{}));
+on('#b-taichi-stop',()=>api('POST',R('/taichi'),{stop:true}));
+on('#b-choreos',async()=>{const j=await api('GET',R('/choreographies'));remplir($('#choreo'),liste(j,'choreographies'))});
+on('#b-choreo',()=>api('POST',R('/choreography'),{name:$('#choreo').value}));
+
+/* Lumieres */
+on('#b-leds',()=>{const l={};for(const n of ['top','left','middle','right','bottom'])l[n]=$('#l-'+n).value;return api('POST',R('/leds'),{leds:l})});
+on('#b-belly-off',()=>api('POST',R('/belly/clear'),{}));
+$('#nl-lvl').addEventListener('input',()=>$('#nlv').textContent=$('#nl-lvl').value);
+on('#b-nl-on',()=>api('POST',R('/nightlight'),{on:true,colour:$('#nl-col').value,level:+$('#nl-lvl').value}));
+on('#b-nl-off',()=>api('POST',R('/nightlight'),{on:false}));
+on('#b-breath',()=>api('POST',R('/breath'),{colour:$('#breath').value.trim()}));
+
+/* Nuit et meteo */
+on('#b-night-on',()=>api('POST',R('/config'),{night_enabled:true,night_from:$('#n-from').value,night_to:$('#n-to').value,night_mode:'sleep'}));
+on('#b-night-off',()=>api('POST',R('/config'),{night_enabled:false}));
+on('#b-ville',()=>api('POST',R('/weather/place'),{place:$('#ville').value}));
+const WMO={0:'ciel degage',1:'ciel plutot degage',2:'quelques nuages',3:'ciel couvert',45:'brouillard',48:'brouillard givrant',51:'bruine legere',53:'bruine',55:'bruine forte',61:'pluie faible',63:'pluie',65:'forte pluie',66:'pluie verglacante',67:'pluie verglacante',71:'neige faible',73:'neige',75:'forte neige',77:'grains de neige',80:'averses',81:'averses',82:'fortes averses',85:'averses de neige',86:'averses de neige',95:'orage',96:'orage avec grele',99:'orage avec grele'};
+async function meteo(jour){save();const u=`https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(cfg.lat)}&longitude=${encodeURIComponent(cfg.lon)}&daily=temperature_2m_min,temperature_2m_max,precipitation_probability_max,weather_code&timezone=Europe%2FParis&forecast_days=2`;const d=(await (await fetch(u)).json()).daily;const i=jour;const mn=Math.round(d.temperature_2m_min[i]),mx=Math.round(d.temperature_2m_max[i]),pl=d.precipitation_probability_max[i],code=d.weather_code[i];let c='';if(pl>50)c='Prepare ton parapluie.';else if(mx>25&&code<=2)c='Ne te couvre pas trop.';else if(mn<8)c='Couvre-toi bien.';const s=`${i?'Demain':'Aujourd\'hui'} a ${cfg.lieu}, ${WMO[code]||'temps variable'}, de ${mn} a ${mx} degres. ${c}`.trim();log('GET','open-meteo',200,s);return {s,mn,mx,pl,code,c}}
+on('#b-meteo-test',async()=>{$('#rep').textContent=(await meteo(0)).s+'\n'+(await meteo(1)).s});
+
+/* Annonce IA */
+const MOMENT={arrivee:p=>`${p} vient d'arriver a la maison : accueille-le`,matin:p=>`c'est le matin, dis bonjour a ${p}`,soir:p=>`c'est l'heure de dormir, souhaite bonne nuit a ${p} et parle de la meteo de demain`,libre:p=>`fais une courte annonce pour ${p}`};
+async function rediger(){
+  save();const t=$('#a-type').value;const p=cfg.prenom||'Philippe';const max=+cfg.maxmots||25;
+  const m=$('#a-meteo').checked?await meteo(t==='soir'?1:0).catch(()=>null):null;
+  let s;
+  if(cfg.ckey){
+    const prompt=`Tu es la voix d'un lapin connecte Nabaztag. Consigne : ${MOMENT[t](p)}. Ton : ${$('#a-ton').value}. ${$('#a-consigne').value?'Consigne en plus : '+$('#a-consigne').value+'.':''}
+${m?`Meteo (${t==='soir'?'demain':'aujourd\'hui'}, ${cfg.lieu}) : ${WMO[m.code]||'variable'}, ${m.mn} a ${m.mx} degres, pluie ${m.pl} %. Conseil a donner tel quel s'il existe : ${m.c||'aucun'}.`:''}
+${$('#a-titres').checked?'Cherche sur le web le titre principal de franceinfo en ce moment et resume-le en une phrase factuelle sans opinion.':''}
+Ecris uniquement le texte a prononcer, en francais, trois phrases au plus, chacune de ${max} mots au plus, sans emoji, sans liste, sans guillemets, nombres en chiffres simples.`;
+    const body={model:cfg.model,max_tokens:500,messages:[{role:'user',content:prompt}]};
+    if($('#a-titres').checked)body.tools=[{type:'web_search_20250305',name:'web_search',max_uses:2}];
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'x-api-key':cfg.ckey,'anthropic-version':'2023-06-01','content-type':'application/json','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
+    const j=await r.json();log('POST','Claude',r.status,r.ok?'texte recu':JSON.stringify(j));
+    if(!r.ok)throw new Error('Claude '+r.status);
+    s=j.content.filter(c=>c.type==='text').map(c=>c.text).join('').trim();
+  }else{
+    const deb={arrivee:`${p} est arrive ! Bienvenue a la maison.`,matin:`Bonjour ${p} !`,soir:`Bonne nuit ${p}.`,libre:`${p}, une petite annonce.`}[t];
+    s=[deb,m?m.s:''].filter(Boolean).join(' ');
+  }
+  $('#annonce').value=s;return s;
+}
+on('#b-gen',rediger);
+on('#b-dire',()=>dire($('#annonce').value));
+on('#b-scen',async()=>{const s=await rediger();await dire(s);await wiggle()});
+
+/* Requete libre et journal */
+on('#b-libre',async()=>{let b;if($('#l-m').value==='POST'){try{b=JSON.parse($('#l-b').value||'{}')}catch(e){$('#rep').textContent='JSON invalide';return}}await api($('#l-m').value,$('#l-p').value,b)});
+on('#b-curl',async()=>{try{await navigator.clipboard.writeText(lastCurl);etat('Requete copiee',true)}catch(e){$('#rep').textContent=lastCurl}});
+on('#b-clear',async()=>{$('#log').innerHTML=''});
+}
+</script>
+</body>
+</html>
