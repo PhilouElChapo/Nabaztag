@@ -1,5 +1,13 @@
 # Nouveautés de Nabaztag+
 
+## 0.1.3
+
+- Annonces rédigées par Claude ou Gemini (arrivée, matin, soir, libre), avec la météo ; tu relis avant que le lapin parle.
+- Tes clefs Claude et Gemini se saisissent dans l'onglet Lapin et restent chiffrées sur le téléphone.
+- Prénom à saluer, longueur des phrases et lieu de la météo.
+- Nuit du lapin : heures de coucher et de réveil.
+- Requête libre, pour essayer toute commande du Terrier.
+
 ## 0.1.2
 
 - Faire parler : bouton micro, tu parles au téléphone et le texte s'écrit ; tu le relis, puis le lapin le dit.

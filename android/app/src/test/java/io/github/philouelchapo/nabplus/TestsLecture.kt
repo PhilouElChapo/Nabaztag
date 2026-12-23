@@ -27,6 +27,22 @@ class TestsLecture {
         assertTrue(decouper("   ").isEmpty())
     }
 
+    @Test fun iaMeteoEtNuit() {
+        assertEquals("Bonjour.", lireTexteIa(Ia.CLAUDE, """{"content":[{"type":"text","text":" Bonjour. "}]}"""))
+        assertEquals("Bonjour.", lireTexteIa(Ia.GEMINI, """{"candidates":[{"content":{"parts":[{"text":"je pense","thought":true},{"text":"Bonjour."}]}}]}"""))
+        assertEquals("", lireTexteIa(Ia.GEMINI, """{"candidates":[]}"""))
+        val m = lireMeteo("""{"daily":{"temperature_2m_min":[7.6,12],"temperature_2m_max":[14.4,20],"precipitation_probability_max":[10,80],"weather_code":[3,61]}}""", 1)
+        assertEquals(Meteo("pluie", 12, 20, 80, "Prépare ton parapluie."), m)
+        assertEquals("Bonne nuit Léa. Demain à Cannes, pluie, de 12 à 20 degrés. Prépare ton parapluie.", annonceSimple(Moment.SOIR, "Léa", m, "Cannes"))
+        for (x in Moment.entries) assertTrue(annonceSimple(x, "", null, ""), '%' !in annonceSimple(x, "", null, ""))
+        assertEquals("Ne te couvre pas trop.", conseil(0, 18, 29, 0))
+        assertEquals("Couvre-toi bien.", conseil(0, 3, 12, 0))
+        assertEquals("07:05", heure("7h05"))
+        assertEquals(null, heure("25:00"))
+        assertEquals(Nuit(true, "22:15", "06:00"), lireNuit("""{"config":{"night_enabled":true,"night_from":"22:15","night_to":"06:00"}}"""))
+        assertEquals("Cannes", lireLieux("""{"results":[{"name":"Cannes","latitude":43.55,"longitude":7.01,"admin2":"Alpes-Maritimes","country":"France"}]}""").single().nom)
+    }
+
     @Test fun dansesEtRespiration() {
         val a = lireDanses("""{"choreographies":["Vague",{"name":"Arc"}],"steps":{"Vague":[{"at":2,"ear":"left","position":3}]}}""")
         assertEquals(listOf("Arc", "Vague"), a.map { it.nom })

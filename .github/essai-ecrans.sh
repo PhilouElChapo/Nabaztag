@@ -32,9 +32,11 @@ if m:
 photo() { adb exec-out screencap -p > captures/$1.png; }
 photo 1-lapin
 adb shell input swipe 500 1500 500 500 400; sleep 2; photo 2-lapin-suite
-toucher Accueil; photo 3-accueil
+monter() { adb shell input swipe 500 1800 500 500 500; sleep 2; }
+monter; photo 2b-lapin-suite; monter; photo 2c-lapin-suite
+toucher Accueil; photo 3-accueil; monter; photo 3b-accueil
 toucher Radio; photo 4-radio
-toucher Corps; photo 5-corps
+toucher Corps; photo 5-corps; monter; photo 5b-lumieres
 toucher Lapin; toucher Sombre; photo 6-lapin-sombre
 toucher Accueil; photo 7-accueil-sombre
 toucher Lapin; adb shell cmd uimode night yes; sleep 4; toucher Clair; photo 8-clair-force
@@ -43,4 +45,4 @@ if adb logcat -d -b crash | grep -A12 "$P" | head -20 | tee plantage.txt | grep 
 fi
 adb shell pidof $P >/dev/null || { echo "::error title=Essai::l'appli n'est plus ouverte"; exit 1; }
 [ $r -eq 0 ] || exit 1
-echo "::notice title=Essai::l'appli s'ouvre, 8 captures"
+echo "::notice title=Essai::l'appli s'ouvre, 12 captures"

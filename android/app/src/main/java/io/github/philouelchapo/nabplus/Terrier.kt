@@ -85,7 +85,7 @@ object Terrier {
 
     suspend fun dire(texte: String): Reponse {
         var r = Reponse(0, "")
-        val phrases = decouper(texte)
+        val phrases = decouper(texte, Stockage.maxMots)
         phrases.forEachIndexed { i, ph ->
             r = commande("Dit : $ph", "/speak", JSONObject().put("text", ph))
             if (!r.ok) return r
@@ -143,6 +143,30 @@ object Terrier {
     suspend fun lumieres(couleurs: Map<String, String>) =
         commande("Lumières", "/leds", JSONObject().put("leds", JSONObject(couleurs)))
 
+    /** Horaires au format « 22:15 ». */
+    suspend fun nuit(active: Boolean, de: String = "", a: String = ""): Reponse {
+        val j = JSONObject().put("night_enabled", active)
+        if (active) j.put("night_from", de).put("night_to", a).put("night_mode", "sleep")
+        return commande(if (active) "Nuit de $de à $a" else "Nuit désactivée", "/config", j)
+    }
+
+    suspend fun lieuMeteo(l: Lieu) = commande(
+        "Météo du lapin : ${l.nom}", "/config",
+        JSONObject().put("weather_place", l.nom).put("weather_lat", l.lat).put("weather_lon", l.lon)
+    )
+
+    /** Lit les horaires de nuit deja regles sur le Terrier. */
+    suspend fun lireNuit(): Nuit? = appel("GET", lapin("")).let { if (it.ok) lireNuit(it.corps) else null }
+
+    /** Requete libre : le chemin part de /rabbits/{mac} s'il ne commence pas par /api. */
+    suspend fun libre(methode: String, chemin: String, corps: JSONObject?): Reponse {
+        val c = "/" + chemin.trim().trimStart('/')
+        etape.value = "$methode $c"
+        val r = try { appel(methode, if (c.startsWith("/api/")) c.removePrefix("/api") else lapin(c), corps, 60_000) } finally { etape.value = null }
+        Stockage.noter("$methode $c : ${r.code}", r.ok)
+        return r
+    }
+
     suspend fun respiration(couleur: String) = commande("Respiration : $couleur", "/breath", JSONObject().put("colour", couleur))
 
     /** Couleurs que le lapin sait respirer au repos, lues sur le Terrier. */
@@ -183,6 +207,21 @@ data class Danse(val nom: String, val pas: String?, val tempo: Int = 100)
 fun sansOreilles(pas: String, pannes: Set<String>): String {
     val a = JSONArray(pas)
     return JSONArray((0 until a.length()).map { a.getJSONObject(it) }.filter { it.optString("ear") !in pannes }).toString()
+}
+
+data class Nuit(val active: Boolean, val de: String, val a: String)
+
+fun lireNuit(s: String): Nuit? {
+    val o = try { JSONObject(s).optJSONObject("config") } catch (e: Exception) { null } ?: return null
+    if (!o.has("night_enabled")) return null
+    return Nuit(o.optBoolean("night_enabled"), heure(o.optString("night_from")) ?: "22:00", heure(o.optString("night_to")) ?: "07:00")
+}
+
+/** « 7:5 », « 07h05 » ou « 07:05:00 » deviennent « 07:05 » ; null si ce n'est pas une heure. */
+fun heure(s: String): String? {
+    val m = Regex("^(\\d{1,2})[:h](\\d{1,2})").find(s.trim()) ?: return null
+    val (h, mn) = m.destructured
+    return if (h.toInt() < 24 && mn.toInt() < 60) "%02d:%02d".format(h.toInt(), mn.toInt()) else null
 }
 
 /** Danses fournies avec l'appli. */

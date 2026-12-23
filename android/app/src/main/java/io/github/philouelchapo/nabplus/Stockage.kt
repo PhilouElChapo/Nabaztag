@@ -76,6 +76,32 @@ object Stockage {
         get() = p.getString("jeton", "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
         set(v) = p.edit().putString("jeton", if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()
 
+    var ia: Ia
+        get() = Ia.entries.firstOrNull { it.name == p.getString("ia", "") } ?: Ia.CLAUDE
+        set(v) = p.edit().putString("ia", v.name).apply()
+
+    fun clefIa(i: Ia): String = p.getString("clef_${i.name}", "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
+
+    fun garderClefIa(i: Ia, v: String) = p.edit().putString("clef_${i.name}", if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()
+
+    fun modeleIa(i: Ia): String = p.getString("modele_${i.name}", "").orEmpty().ifEmpty { i.modele }
+
+    fun garderModeleIa(i: Ia, v: String) = p.edit().putString("modele_${i.name}", v.trim()).apply()
+
+    var prenom: String
+        get() = p.getString("prenom", "").orEmpty()
+        set(v) = p.edit().putString("prenom", v.trim()).apply()
+
+    var maxMots: Int
+        get() = p.getInt("mots", 25)
+        set(v) = p.edit().putInt("mots", v).apply()
+
+    var lieu: Lieu
+        get() = Lieu(p.getString("lieu", "Paris").orEmpty(), p.getString("lat", null)?.toDoubleOrNull() ?: 48.8566, p.getString("lon", null)?.toDoubleOrNull() ?: 2.3522)
+        set(v) = p.edit().putString("lieu", v.nom).putString("lat", v.lat.toString()).putString("lon", v.lon.toString()).apply()
+
+    val lieuChoisi: Boolean get() = p.contains("lieu")
+
     var mac: String
         get() = p.getString("mac", "").orEmpty()
         set(v) = p.edit().putString("mac", v.lowercase().filter { it in "0123456789abcdef" }).apply()

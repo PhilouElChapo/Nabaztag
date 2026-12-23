@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -209,6 +210,8 @@ fun EcranAccueil(p: Pilote) = Page {
         }
     }
 
+    Annonce(p) { texte = it }
+
     Carte("Actions rapides") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val dort = e?.endormi == true
@@ -224,6 +227,30 @@ fun EcranAccueil(p: Pilote) = Page {
         }
     }
     panne()?.let { Alerte(it) }
+}
+
+/** Annonce redigee : le texte arrive dans « Faire parler », ou il se relit avant d'etre dit. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Annonce(p: Pilote, recevoir: (String) -> Unit) = Carte("Annonce") {
+    var moment by rememberSaveable { mutableStateOf(Moment.ARRIVEE) }
+    var meteo by rememberSaveable { mutableStateOf(Stockage.lieuChoisi) }
+    var plus by rememberSaveable { mutableStateOf("") }
+    val ia = Stockage.ia
+    val clef = remember(ia) { Stockage.clefIa(ia).isNotEmpty() }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Moment.entries.forEach { m -> FilterChip(moment == m, { moment = m }, { Text(m.texte) }) }
+        FilterChip(meteo, { meteo = !meteo }, { Text("Avec la météo") })
+    }
+    if (clef) OutlinedTextField(plus, { plus = it }, Modifier.fillMaxWidth(), label = { Text("Consigne en plus") })
+    fun ecrire(avecIa: Boolean) = p.faire {
+        p.occupe = true
+        val r = try { rediger(moment, meteo, plus, avecIa) } finally { p.occupe = false }
+        if (r.ok) { recevoir(r.corps); p.messages.showSnackbar("Texte prêt dans « Faire parler » : relis, puis Dire") }
+        else p.messages.showSnackbar(r.corps)
+    }
+    Button(onClick = { ecrire(clef) }, enabled = !p.occupe) { Text(if (clef) "Rédiger avec ${ia.texte}" else "Préparer sans IA") }
+    if (!clef) Text("Avec une clef Claude ou Gemini (onglet Lapin), c'est l'IA qui écrit.", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -502,6 +529,128 @@ private val COULEURS_FR = mapOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun ReglagesIa(p: Pilote) = Carte("Intelligence artificielle") {
+    var ia by remember { mutableStateOf(Stockage.ia) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Ia.entries.forEach { i -> FilterChip(ia == i, { ia = i; Stockage.ia = i }, { Text(i.texte) }) }
+    }
+    key(ia) {
+        var clef by remember { mutableStateOf("") }
+        var voir by remember { mutableStateOf(false) }
+        var garde by remember { mutableStateOf(Stockage.clefIa(ia).isNotEmpty()) }
+        var modele by remember { mutableStateOf(Stockage.modeleIa(ia)) }
+        OutlinedTextField(
+            clef, { clef = it }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(if (garde) "Clef enregistrée" else "Clef ${ia.texte}") },
+            visualTransformation = if (voir) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { voir = !voir }) {
+                    Icon(painterResource(if (voir) R.drawable.oeil_barre else R.drawable.oeil), if (voir) "Masquer la clef" else "Voir la clef")
+                }
+            }
+        )
+        Text(ia.aide + ". Elle reste chiffrée sur ce téléphone et n'est envoyée qu'à ${ia.texte}.", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(modele, { modele = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Modèle") })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = (clef.isNotBlank() || garde) && !p.occupe, onClick = {
+                if (clef.isNotBlank()) Stockage.garderClefIa(ia, clef)
+                Stockage.garderModeleIa(ia, modele)
+                modele = Stockage.modeleIa(ia)
+                clef = ""; garde = true; voir = false
+                p.faire {
+                    p.occupe = true
+                    val r = try { Redacteur.demander("Réponds seulement : ok", ia) } finally { p.occupe = false }
+                    p.messages.showSnackbar(if (r.ok) "${ia.texte} répond : c'est bon" else r.corps)
+                }
+            }) { Text("Enregistrer et tester") }
+            if (garde) TextButton(onClick = { Stockage.garderClefIa(ia, ""); garde = false }) { Text("Oublier la clef") }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReglagesAnnonces(p: Pilote) = Carte("Annonces et météo") {
+    var prenom by remember { mutableStateOf(Stockage.prenom) }
+    var mots by remember { mutableFloatStateOf(Stockage.maxMots.toFloat()) }
+    var lieu by remember { mutableStateOf(Stockage.lieu) }
+    var choisi by remember { mutableStateOf(Stockage.lieuChoisi) }
+    var ville by remember { mutableStateOf("") }
+    var trouves by remember { mutableStateOf<List<Lieu>>(emptyList()) }
+    OutlinedTextField(prenom, { prenom = it; Stockage.prenom = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Prénom à saluer") })
+    Text("Phrases de ${mots.roundToInt()} mots au plus")
+    Slider(mots, { mots = it }, valueRange = 8f..40f, onValueChangeFinished = { Stockage.maxMots = mots.roundToInt() })
+    Text("Lieu de la météo : " + if (choisi) lieu.nom else "à choisir")
+    OutlinedTextField(ville, { ville = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Chercher une ville") })
+    Button(enabled = ville.isNotBlank(), onClick = {
+        p.faire {
+            val (r, l) = chercherLieux(ville)
+            trouves = l
+            if (!r.ok) p.messages.showSnackbar("Recherche impossible : vérifie Internet") else if (l.isEmpty()) p.messages.showSnackbar("Aucune ville de ce nom")
+        }
+    }) { Text("Chercher") }
+    Text("Prévisions : Open-Meteo.com", style = MaterialTheme.typography.bodySmall)
+    trouves.forEach { l ->
+        OutlinedButton(onClick = {
+            Stockage.lieu = l
+            lieu = l; choisi = true; trouves = emptyList(); ville = ""
+            if (p.pret) p.lancer("Météo réglée sur ${l.nom}, ici et sur le lapin") { Terrier.lieuMeteo(l) }
+        }, Modifier.fillMaxWidth()) { Text(l.nom + if (l.region.isEmpty()) "" else " (${l.region})") }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReglagesNuit(p: Pilote) = Carte("Nuit du lapin") {
+    var de by rememberSaveable { mutableStateOf("22:00") }
+    var a by rememberSaveable { mutableStateOf("07:00") }
+    var lu by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        if (lu.isEmpty() && p.pret) Terrier.lireNuit()?.let {
+            de = it.de; a = it.a
+            lu = if (it.active) "Réglée sur le Terrier : de ${it.de} à ${it.a}." else "Désactivée sur le Terrier."
+        }
+    }
+    if (lu.isNotEmpty()) Text(lu, style = MaterialTheme.typography.bodyMedium)
+    val c = LocalContext.current
+    fun choisir(depart: String, suite: (String) -> Unit) {
+        val (h, m) = depart.split(":").map { it.toInt() }
+        android.app.TimePickerDialog(c, { _, hh, mm -> suite("%02d:%02d".format(hh, mm)) }, h, m, true).show()
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { choisir(de) { de = it } }) { Text("S'endort à $de") }
+        OutlinedButton(onClick = { choisir(a) { a = it } }) { Text("Se réveille à $a") }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { p.lancer("Nuit réglée") { Terrier.nuit(true, de, a).also { if (it.ok) lu = "Réglée sur le Terrier : de $de à $a." } } }) { Text("Activer") }
+        OutlinedButton(onClick = { p.lancer("Nuit désactivée") { Terrier.nuit(false).also { if (it.ok) lu = "Désactivée sur le Terrier." } } }) { Text("Désactiver") }
+    }
+}
+
+/** Pour les curieux : n'importe quelle commande de l'API du Terrier. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RequeteLibre(p: Pilote) = Carte("Requête libre") {
+    var post by rememberSaveable { mutableStateOf(false) }
+    var chemin by rememberSaveable { mutableStateOf("/state") }
+    var corps by rememberSaveable { mutableStateOf("{}") }
+    var retour by remember { mutableStateOf("") }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(!post, { post = false }, { Text("GET (lire)") })
+        FilterChip(post, { post = true }, { Text("POST (agir)") })
+    }
+    OutlinedTextField(chemin, { chemin = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Commande du lapin") })
+    if (post) OutlinedTextField(corps, { corps = it }, Modifier.fillMaxWidth(), label = { Text("Contenu JSON") }, minLines = 2)
+    Button(enabled = p.pret && chemin.isNotBlank(), onClick = {
+        val j = if (post) try { org.json.JSONObject(corps) } catch (e: Exception) { null } else null
+        if (post && j == null) retour = "JSON invalide"
+        else p.faire { retour = Terrier.libre(if (post) "POST" else "GET", chemin, j).let { "${it.code} ${it.corps.take(3000)}" }; p.journal = Stockage.journal() }
+    }) { Text("Envoyer") }
+    if (retour.isNotEmpty()) SelectionContainer { Text(retour, style = MaterialTheme.typography.bodySmall) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) -> Unit) = Page {
     val c = LocalContext.current
     val liens = LocalUriHandler.current
@@ -553,6 +702,10 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
 
     var og by remember { mutableStateOf(Stockage.oreilleGauche == EtatOreille.PANNE) }
     var od by remember { mutableStateOf(Stockage.oreilleDroite == EtatOreille.PANNE) }
+    ReglagesIa(p)
+    ReglagesAnnonces(p)
+    ReglagesNuit(p)
+
     Carte("Pannes du lapin") {
         Interrupteur("Oreille gauche en panne", og) { og = it; Stockage.oreilleGauche = if (it) EtatOreille.PANNE else EtatOreille.OK }
         Interrupteur("Oreille droite en panne", od) { od = it; Stockage.oreilleDroite = if (it) EtatOreille.PANNE else EtatOreille.OK }
@@ -586,6 +739,8 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
             p.progres?.let { pr -> LinearProgressIndicator(progress = { pr }, modifier = Modifier.fillMaxWidth()) }
         }
     }
+
+    RequeteLibre(p)
 
     Carte("Journal") {
         if (p.journal.isEmpty()) Text("Rien pour l'instant.")
