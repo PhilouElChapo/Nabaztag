@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,7 +65,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
@@ -98,6 +101,29 @@ private fun panne() = when {
     else -> null
 }
 
+/** Barre d'info : ce qui se passe et depuis combien de temps. */
+@Composable
+fun BarreInfo(p: Pilote) {
+    val etape by Terrier.etape.collectAsState()
+    val pr = p.progres
+    val quoi = when {
+        pr != null && pr >= 1f -> "Mise à jour téléchargée, Android prépare l'installation"
+        pr != null -> "Téléchargement de la mise à jour : ${(pr * 100).roundToInt()} %"
+        else -> etape
+    }
+    if (quoi == null && !p.occupe) return
+    var secondes by remember { mutableIntStateOf(0) }
+    LaunchedEffect(quoi) { secondes = 0; while (true) { delay(1000); secondes++ } }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text(
+            (quoi ?: "En cours") + if (secondes > 0) " ($secondes s)" else "",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer
+        )
+    }
+}
+
 // ------------------------------------------------------------------ Accueil
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -108,7 +134,13 @@ fun EcranAccueil(p: Pilote) = Page {
         Carte("Version ${v.version} disponible") {
             val pr = p.progres
             if (pr != null) LinearProgressIndicator(progress = { pr }, modifier = Modifier.fillMaxWidth())
-            else Button(onClick = { p.faire { mettreAJour(c, p, v) } }) { Text("Mettre à jour") }
+            else {
+                if (v.notes.isNotEmpty()) Text(v.notes, style = MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { p.faire { mettreAJour(c, p, v) } }) { Text("Mettre à jour") }
+                    TextButton(onClick = { p.nouvelle = null }) { Text("Plus tard") }
+                }
+            }
         }
     }
 
@@ -137,11 +169,9 @@ fun EcranAccueil(p: Pilote) = Page {
             IconButton(onClick = { p.faire { p.etat = null; p.actualiser() } }) { Icon(Icons.Filled.Refresh, "Actualiser l'état") }
         }
     }
-    if (p.occupe) LinearProgressIndicator(Modifier.fillMaxWidth())
-
     var texte by rememberSaveable { mutableStateOf("") }
     Carte("Faire parler") {
-        OutlinedTextField(texte, { texte = it }, Modifier.fillMaxWidth(), placeholder = { Text("Bonjour Philippe !") }, minLines = 2)
+        OutlinedTextField(texte, { texte = it }, Modifier.fillMaxWidth(), placeholder = { Text("Le café est prêt !") }, minLines = 2)
         Button(onClick = { p.lancer { Terrier.dire(texte) } }, enabled = texte.isNotBlank() && !p.occupe) { Text("Dire") }
     }
 
@@ -149,9 +179,9 @@ fun EcranAccueil(p: Pilote) = Page {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val dort = e?.endormi == true
             FilledTonalButton(onClick = { p.lancer(relire = true) { Terrier.dormir(!dort) } }) { Text(if (dort) "Réveiller" else "Dodo") }
-            listOf("weather" to "Météo", "time" to "Heure", "news" to "Infos", "joke" to "Blague", "compliment" to "Compliment", "horoscope" to "Horoscope")
+            listOf("joke" to "Blague", "compliment" to "Compliment", "time" to "Heure", "horoscope" to "Horoscope", "news" to "Infos", "weather" to "Météo")
                 .forEach { (k, n) -> FilledTonalButton(onClick = { p.lancer { Terrier.maintenant(k, n) } }) { Text(n) } }
-            Stockage.favoris.firstOrNull()?.let { s ->
+            Stockage.favoris.let { f -> f.firstOrNull { it.nom == Stockage.derniereRadio } ?: f.firstOrNull() }?.let { s ->
                 FilledTonalButton(onClick = { ecouterRadio(c, p, s, Stockage.dureeRadio) }) { Text("♪ ${s.nom}") }
             }
         }
@@ -161,7 +191,7 @@ fun EcranAccueil(p: Pilote) = Page {
 
 private fun ecouterRadio(c: android.content.Context, p: Pilote, s: Station, minutes: Int) =
     p.lancer(if (minutes > 0) "${s.nom} : arrêt dans $minutes min" else s.nom) {
-        Terrier.radio(s).also { if (it.ok) ArretRadio.dans(c, minutes) }
+        Terrier.radio(s).also { if (it.ok) { ArretRadio.dans(c, minutes); Stockage.derniereRadio = s.nom } }
     }
 
 // ------------------------------------------------------------------ Radio
@@ -198,15 +228,15 @@ fun EcranRadio(p: Pilote) {
             Text("La molette à l'arrière du lapin passe avant ce réglage.", style = MaterialTheme.typography.bodySmall)
         }
     }
-    if (ajout) AjoutStation({ ajout = false }) { favoris = favoris + it; Stockage.favoris = favoris; ajout = false }
+    if (ajout) AjoutStation({ ajout = false }) { favoris = classer(favoris + it); Stockage.favoris = favoris; ajout = false }
 }
 
 @Composable
-private fun AjoutStation(fermer: () -> Unit, ajouter: (Station) -> Unit) {
+internal fun AjoutStation(fermer: () -> Unit, connues: List<Station>? = null, ajouter: (Station) -> Unit) {
     var nom by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
-    var stations by remember { mutableStateOf<List<Station>?>(null) }
-    LaunchedEffect(Unit) { stations = Terrier.stations() }
+    var stations by remember { mutableStateOf(connues) }
+    LaunchedEffect(Unit) { if (connues == null) stations = Terrier.stations() }
     AlertDialog(
         onDismissRequest = fermer,
         title = { Text("Ajouter une radio") },
@@ -218,7 +248,7 @@ private fun AjoutStation(fermer: () -> Unit, ajouter: (Station) -> Unit) {
                 when {
                     l == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     l.isEmpty() -> Text("Liste du Terrier indisponible : saisis un nom et une adresse.")
-                    else -> LazyColumn(Modifier.heightIn(max = 260.dp)) {
+                    else -> LazyColumn(Modifier.weight(1f, false).heightIn(max = 260.dp)) {
                         items(l.filter { it.nom.contains(nom, true) }) { s ->
                             Text(s.nom, Modifier.fillMaxWidth().clickable { ajouter(s) }.padding(vertical = 14.dp))
                         }
@@ -299,11 +329,13 @@ fun EcranCorps(p: Pilote) = Page {
 
 // ------------------------------------------------------------------ Lapin, reglages, journal
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EcranLapin(p: Pilote) = Page {
+fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) -> Unit) = Page {
     val c = LocalContext.current
     val liens = LocalUriHandler.current
     var jeton by remember { mutableStateOf("") }
+    var voir by remember { mutableStateOf(false) }
     var enregistre by remember { mutableStateOf(Stockage.jeton.isNotEmpty()) }
     var trouves by remember { mutableStateOf<List<Lapin>>(emptyList()) }
     fun choisir(l: Lapin) {
@@ -317,7 +349,12 @@ fun EcranLapin(p: Pilote) = Page {
         OutlinedTextField(
             jeton, { jeton = it }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(if (enregistre) "Jeton enregistré (saisir pour remplacer)" else "Jeton du Terrier") },
-            visualTransformation = PasswordVisualTransformation()
+            visualTransformation = if (voir) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { voir = !voir }) {
+                    Icon(painterResource(if (voir) R.drawable.oeil_barre else R.drawable.oeil), if (voir) "Masquer le jeton" else "Voir le jeton")
+                }
+            }
         )
         Text("Sur le site du Terrier : Paramètres, puis Intégrations. Il faut le droit d'écriture.", style = MaterialTheme.typography.bodySmall)
         Button(enabled = jeton.isNotBlank() || enregistre, onClick = {
@@ -334,6 +371,13 @@ fun EcranLapin(p: Pilote) = Page {
             }
         }) { Text("Relier mon lapin") }
         trouves.forEach { l -> OutlinedButton(onClick = { choisir(l) }, Modifier.fillMaxWidth()) { Text("${l.nom} (${if (l.enLigne) "en ligne" else "hors ligne"})") } }
+    }
+
+    Carte("Apparence") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Apparence.entries.forEach { a -> FilterChip(apparence == a, { choisirApparence(a) }, { Text(a.texte) }) }
+        }
+        if (apparence == Apparence.AUTO) Text("Suit le réglage du téléphone.", style = MaterialTheme.typography.bodySmall)
     }
 
     var og by remember { mutableStateOf(Stockage.oreilleGauche == EtatOreille.PANNE) }
@@ -355,13 +399,9 @@ fun EcranLapin(p: Pilote) = Page {
     }
 
     if (!BuildConfig.PLAY_STORE) {
-        var auto by remember { mutableStateOf(Stockage.majAuto) }
         Carte("Mises à jour") {
             Text("Version ${BuildConfig.VERSION_NAME}")
-            Interrupteur("Installer automatiquement à l'ouverture", auto) {
-                auto = it; Stockage.majAuto = it
-                if (it && !MiseAJour.autorisee(c)) MiseAJour.demanderAutorisation(c)
-            }
+            Text("Cherchées à chaque ouverture, installées seulement si tu le demandes.", style = MaterialTheme.typography.bodySmall)
             val v = p.nouvelle
             FilledTonalButton(enabled = p.progres == null, onClick = {
                 p.faire {
@@ -390,7 +430,7 @@ fun EcranLapin(p: Pilote) = Page {
     Carte("Merci") {
         Text("Merci à Clara Vanacker pour la rétro-ingénierie du Nabaztag et pour le serveur Le Terrier, sans lesquels cette appli n'existerait pas.")
         TextButton(onClick = { liens.openUri("https://terrier.cyberloutre.fr") }) { Text("Le Terrier") }
-        TextButton(onClick = { liens.openUri("https://github.com/PhilouElChapo/Nabaztag") }) { Text("Code source (GPL-3.0)") }
+        TextButton(onClick = { liens.openUri("https://github.com/PhilouElChapo/Nabaztag") }) { Text("Code source (AGPL-3.0)") }
         Text("Projet indépendant, sans lien avec le titulaire de la marque Nabaztag.", style = MaterialTheme.typography.bodySmall)
     }
     Spacer(Modifier.size(8.dp))

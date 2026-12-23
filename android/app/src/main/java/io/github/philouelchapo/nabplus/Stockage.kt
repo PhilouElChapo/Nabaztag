@@ -50,9 +50,17 @@ private object Coffre {
 
 data class Station(val nom: String, val cle: String = "", val url: String = "")
 
+/** Ordre alphabetique, accents et majuscules ignores. */
+fun classer(l: List<Station>): List<Station> {
+    val c = java.text.Collator.getInstance(Locale.FRANCE).apply { strength = java.text.Collator.PRIMARY }
+    return l.sortedWith { a, b -> c.compare(a.nom, b.nom) }
+}
+
 data class Entree(val quand: Long, val quoi: String, val ok: Boolean) {
     val heure: String get() = SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE).format(Date(quand))
 }
+
+enum class Apparence(val texte: String) { AUTO("Automatique"), CLAIR("Clair"), SOMBRE("Sombre") }
 
 enum class EtatOreille(val texte: String) { OK("OK"), PANNE("En panne") }
 
@@ -86,25 +94,30 @@ object Stockage {
 
     private fun etat(k: String) = if (p.getString(k, "") == EtatOreille.PANNE.name) EtatOreille.PANNE else EtatOreille.OK
 
-    var majAuto: Boolean
-        get() = p.getBoolean("majAuto", true)
-        set(v) = p.edit().putBoolean("majAuto", v).apply()
+    var apparence: Apparence
+        get() = Apparence.entries.firstOrNull { it.name == p.getString("apparence", "") } ?: Apparence.AUTO
+        set(v) = p.edit().putString("apparence", v.name).apply()
 
     var dureeRadio: Int
         get() = p.getInt("duree", 10)
         set(v) = p.edit().putInt("duree", v).apply()
 
+    /** Derniere radio ecoutee : c'est elle que propose l'Accueil. */
+    var derniereRadio: String
+        get() = p.getString("derniere", "").orEmpty()
+        set(v) = p.edit().putString("derniere", v).apply()
+
     var favoris: List<Station>
         get() {
-            val s = p.getString("favoris", null) ?: return listOf(
+            val s = p.getString("favoris", null) ?: return classer(listOf(
                 Station("France Musique", url = "https://icecast.radiofrance.fr/francemusique-midfi.mp3"),
                 Station("RTL2", cle = "rtl2"),
                 Station("franceinfo", url = "https://icecast.radiofrance.fr/franceinfo-midfi.mp3"),
                 Station("FIP", url = "https://icecast.radiofrance.fr/fip-midfi.mp3"),
-            )
+            ))
             val a = JSONArray(s)
-            return (0 until a.length()).map { a.getJSONObject(it) }
-                .map { Station(it.getString("n"), it.optString("c"), it.optString("u")) }
+            return classer((0 until a.length()).map { a.getJSONObject(it) }
+                .map { Station(it.getString("n"), it.optString("c"), it.optString("u")) })
         }
         set(v) {
             val a = JSONArray()

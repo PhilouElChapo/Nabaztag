@@ -3,6 +3,17 @@
 set -u
 P=io.github.philouelchapo.nabplus
 mkdir -p captures
+# 1) regle « rien de coupe » : petit ecran, police agrandie, paysage, clair et sombre
+adb logcat -c
+(cd android && timeout 25m gradle --no-daemon connectedGithubDebugAndroidTest > essais.log 2>&1); r=$?
+adb logcat -d -s NabTronque:* | sed 's/^.*NabTronque: //' | tee tronques.txt | tail -5
+if [ $r -ne 0 ]; then
+  grep -v 'beginning of' tronques.txt | head -40 | while IFS= read -r l; do echo "::error title=Rien de coupe::$l"; done
+  grep -E "FAILED|^e: |Exception|AssertionError|What went wrong" -A2 android/essais.log | head -12 | cut -c1-300 | while IFS= read -r l; do echo "::error title=Essai::$l"; done
+fi
+echo "::notice title=Rien de coupe::$(tail -1 tronques.txt)"
+adb uninstall $P >/dev/null 2>&1
+# 2) la version publiee s'ouvre, et ses ecrans sont photographies
 adb install -r sortie/NabaztagPlus.apk || exit 1
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity
@@ -23,9 +34,12 @@ adb shell input swipe 500 1500 500 500 400; sleep 2; photo 2-lapin-suite
 toucher Accueil; photo 3-accueil
 toucher Radio; photo 4-radio
 toucher Corps; photo 5-corps
-adb shell cmd uimode night yes; sleep 4; toucher Accueil; photo 6-accueil-sombre
+toucher Lapin; toucher Sombre; photo 6-lapin-sombre
+toucher Accueil; photo 7-accueil-sombre
+toucher Lapin; adb shell cmd uimode night yes; sleep 4; toucher Clair; photo 8-clair-force
 if adb logcat -d -b crash | grep -A12 "$P" | head -20 | tee plantage.txt | grep -q .; then
   while IFS= read -r l; do echo "::error title=Plantage::$l"; done < plantage.txt; exit 1
 fi
 adb shell pidof $P >/dev/null || { echo "::error title=Essai::l'appli n'est plus ouverte"; exit 1; }
-echo "::notice title=Essai::l'appli s'ouvre, 6 captures"
+[ $r -eq 0 ] || exit 1
+echo "::notice title=Essai::l'appli s'ouvre, 8 captures"

@@ -1,15 +1,16 @@
+# Branche « essai » : tout est fabrique et essaye, rien n'est publie. Branche « main » : publie si tout passe.
 # Fabrique l'appli Android quand android/ change. Publication « android-vX.Y.Z » (numero : android/version.txt).
 # Secrets de signature, memes noms que PhilPDF : ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 name: Android
 on:
   push:
-    branches: [main]
-    paths: ["android/**", ".github/workflows/android.yml", ".github/essai-ecrans.sh"]
+    branches: [main, essai]
+    paths: ["android/**", "docs/nouveautes.md", "outils_dev/**", ".github/workflows/android.yml", ".github/essai-ecrans.sh"]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: android
+  group: android-${{ github.ref }}
 jobs:
   fabriquer:
     runs-on: ubuntu-latest
@@ -17,6 +18,8 @@ jobs:
       signee: ${{ steps.clef.outputs.signee }}
     steps:
       - uses: actions/checkout@v5
+      - name: Regles PhilFactory
+        run: python3 outils_dev/avant_envoi.py --rapide
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -66,6 +69,7 @@ jobs:
   essai:
     needs: fabriquer
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -74,6 +78,13 @@ jobs:
         with:
           name: nabplus
           path: sortie
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
       - name: Acceleration materielle
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -142,7 +153,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
-      - run: echo "V=$(tr -d ' \r\n' < android/version.txt)" >> "$GITHUB_ENV"
+      - name: Version et nouveautes
+        run: |
+          v=$(tr -d ' \r\n' < android/version.txt)
+          echo "V=$v" >> "$GITHUB_ENV"
+          awk -v t="## $v" '$0==t{o=1;next} /^## /{o=0} o' docs/nouveautes.md > corps.md
+          printf '\n## Installation\n\nAndroid 8 et plus. Ouvre NabaztagPlus.apk sur le telephone ; ensuite, l appli propose elle-meme ses mises a jour.\nLe fichier .aab est le paquet pour la Play Console, pas a installer.\n' >> corps.md
       - uses: actions/download-artifact@v5
         with:
           name: nabplus
@@ -153,8 +169,5 @@ jobs:
           name: Nabaztag+ ${{ env.V }}
           target_commitish: ${{ github.sha }}
           prerelease: ${{ startsWith(env.V, '0.') }}
-          body: |
-            Nabaztag+ ${{ env.V }} pour Android 8 et plus.
-            - NabaztagPlus.apk : a ouvrir sur le telephone. L'appli se met ensuite a jour elle-meme.
-            - NabPlus-GooglePlay-x.y.z.aab : paquet pour la Play Console, pas a installer.
+          body_path: corps.md
           files: sortie/*

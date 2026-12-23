@@ -14,9 +14,10 @@ import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class NouvelleVersion(val version: String, val lien: String, val taille: Long)
+data class NouvelleVersion(val version: String, val lien: String, val taille: Long, val notes: String = "")
 
-/** Mises a jour depuis les publications du depot GitHub (voie « github » seulement). */
+/** Mises a jour cherchees seules, montrees avec leurs nouveautes, installees seulement si l'utilisateur le demande.
+ *  Depuis les publications du depot GitHub (voie « github » seulement). */
 object MiseAJour {
     private const val DEPOT = "PhilouElChapo/Nabaztag"
     private const val APK = "NabaztagPlus.apk"
@@ -113,6 +114,9 @@ fun plusRecente(a: String, b: String): Boolean {
     return false
 }
 
+/** Le descriptif de la publication, sans la partie « Installation ». */
+fun nouveautes(corps: String) = corps.replace("\r", "").substringBefore("\n## Installation").trim().take(1500)
+
 /** La plus recente publication « android-vX.Y.Z » qui contient l'APK, si elle depasse la version installee. */
 fun choisir(json: String, actuelle: String, apk: String): NouvelleVersion? {
     val l = JSONArray(json)
@@ -124,7 +128,7 @@ fun choisir(json: String, actuelle: String, apk: String): NouvelleVersion? {
         val v = t.removePrefix("android-v")
         val a = r.optJSONArray("assets") ?: continue
         val f = (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("name") == apk } ?: continue
-        if (plusRecente(v, m?.version ?: actuelle)) m = NouvelleVersion(v, f.getString("browser_download_url"), f.optLong("size"))
+        if (plusRecente(v, m?.version ?: actuelle)) m = NouvelleVersion(v, f.getString("browser_download_url"), f.optLong("size"), nouveautes(r.optString("body")))
     }
     return m
 }

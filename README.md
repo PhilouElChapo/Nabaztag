@@ -13,7 +13,7 @@ A **Clara Vanacker**, pour la rétro-ingénierie du Nabaztag et pour le serveur 
 
 ## Licence
 
-GPL-3.0 : le code est libre, copiable et modifiable ; les versions dérivées distribuées restent libres et gardent les mentions d'auteur.
-Si tu reprends le projet, merci de prévenir Philippe Delaye en ouvrant une *issue* : ce n'est pas une obligation, mais ça lui fera plaisir.
+AGPL-3.0, comme PhilPDF : le code est libre, copiable et modifiable ; les versions dérivées, distribuées ou proposées en ligne, restent libres et gardent les mentions d'auteur.
+Si tu reprends le projet, merci de prévenir l'auteur en ouvrant une *issue* : ce n'est pas une obligation, mais ça lui fera plaisir.
 
 Projet indépendant, sans lien avec le titulaire de la marque Nabaztag.

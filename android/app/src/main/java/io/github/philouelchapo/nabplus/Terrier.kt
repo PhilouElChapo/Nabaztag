@@ -2,6 +2,7 @@ package io.github.philouelchapo.nabplus
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +30,9 @@ data class EtatLapin(val enLigne: Boolean, val endormi: Boolean, val volume: Int
 /** Client de l'API du Terrier (https://terrier.cyberloutre.fr/api/docs), le serveur de Clara Vanacker. */
 object Terrier {
     private const val BASE = "https://terrier.cyberloutre.fr/api"
+
+    /** Etape en cours, montree par la barre d'info en bas de l'ecran. */
+    val etape = MutableStateFlow<String?>(null)
 
     suspend fun appel(methode: String, chemin: String, corps: JSONObject? = null, attente: Int = 20_000): Reponse =
         withContext(Dispatchers.IO) {
@@ -60,7 +64,8 @@ object Terrier {
 
     /** Envoie une commande au lapin et la note au journal. */
     suspend fun commande(quoi: String, suite: String, corps: JSONObject = JSONObject(), attente: Int = 20_000): Reponse {
-        val r = appel("POST", lapin(suite), corps, attente)
+        etape.value = quoi
+        val r = try { appel("POST", lapin(suite), corps, attente) } finally { etape.value = null }
         Stockage.noter(if (r.ok) quoi else "$quoi : ${r.erreur}", r.ok)
         return r
     }
@@ -74,7 +79,8 @@ object Terrier {
         val r = appel("GET", lapin("/state"))
         if (!r.ok) return EtatLapin(false, false, null, r.erreur)
         val fiche = appel("GET", lapin(""))
-        return EtatLapin(true, lireEndormi(r.corps), if (fiche.ok) (chercher(fiche.corps, "volume") as? Number)?.toInt() else null)
+        val endormi = if (fiche.ok) chercher(fiche.corps, "asleep") as? Boolean else null
+        return EtatLapin(true, endormi ?: lireEndormi(r.corps), if (fiche.ok) (chercher(fiche.corps, "volume") as? Number)?.toInt() else null)
     }
 
     suspend fun dire(texte: String): Reponse {
@@ -83,7 +89,10 @@ object Terrier {
         phrases.forEachIndexed { i, ph ->
             r = commande("Dit : $ph", "/speak", JSONObject().put("text", ph))
             if (!r.ok) return r
-            if (i < phrases.lastIndex) delay((1500L + ph.length * 70L).coerceAtMost(12_000L))
+            if (i < phrases.lastIndex) {
+                etape.value = "Le lapin parle (phrase ${i + 1} sur ${phrases.size})"
+                try { delay((1500L + ph.length * 70L).coerceAtMost(12_000L)) } finally { etape.value = null }
+            }
         }
         return r
     }
@@ -142,7 +151,7 @@ object Terrier {
     )
 
     /** Fait ecouter le lapin par son micro. La reponse brute sert a savoir si le Terrier rend la phrase entendue. */
-    suspend fun ecouter(secondes: Int) = commande("Ecoute du micro", "/listen", JSONObject().put("seconds", secondes), 60_000)
+    suspend fun ecouter(secondes: Int) = commande("Ecoute du micro, puis attente de la réponse", "/listen", JSONObject().put("seconds", secondes), 60_000)
 }
 
 // ---- lecture des reponses (fonctions pures, testees dans TestsLecture) ----
@@ -155,7 +164,7 @@ fun lireLapins(s: String): List<Lapin> = objets(s, "rabbits").mapNotNull { o ->
 fun lireStations(s: String): List<Station> = objets(s, "radios").mapNotNull { o ->
     val k = o.optString("key").ifEmpty { o.optString("id") }
     if (k.isEmpty()) null else Station(o.optString("name").ifEmpty { k }, cle = k)
-}.sortedBy { it.nom.lowercase() }
+}.let(::classer)
 
 private fun objets(s: String, cle: String): List<JSONObject> = try {
     val t = s.trim()

@@ -20,6 +20,7 @@ android {
         targetSdk = 36
         versionCode = versionCodeNab
         versionName = versionNab
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // github : « Nabaztag+ », se met a jour depuis les publications du depot
@@ -75,6 +76,13 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // « rien de coupe » : TestsTronques, repris de PhilPDF
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:core-ktx:1.6.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

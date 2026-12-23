@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
@@ -46,15 +47,27 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Stockage.ouvrir(this)
-        enableEdgeToEdge()
-        setContent { ThemeNab { Appli() } }
+        setContent {
+            var apparence by remember { mutableStateOf(Stockage.apparence) }
+            val sombre = when (apparence) {
+                Apparence.AUTO -> isSystemInDarkTheme()
+                Apparence.CLAIR -> false
+                Apparence.SOMBRE -> true
+            }
+            // icones de l'heure et de la batterie lisibles, meme si le choix differe de celui du telephone
+            LaunchedEffect(sombre) {
+                val vide = android.graphics.Color.TRANSPARENT
+                val style = if (sombre) SystemBarStyle.dark(vide) else SystemBarStyle.light(vide, vide)
+                enableEdgeToEdge(style, style)
+            }
+            ThemeNab(sombre) { Appli(apparence) { apparence = it; Stockage.apparence = it } }
+        }
     }
 }
 
 /** Couleurs du fond d'ecran (Android 12 et plus), sinon le violet du logo. */
 @Composable
-fun ThemeNab(contenu: @Composable () -> Unit) {
-    val sombre = isSystemInDarkTheme()
+fun ThemeNab(sombre: Boolean, contenu: @Composable () -> Unit) {
     val c = LocalContext.current
     val couleurs = when {
         Build.VERSION.SDK_INT >= 31 -> if (sombre) dynamicDarkColorScheme(c) else dynamicLightColorScheme(c)
@@ -98,8 +111,7 @@ class Pilote(private val portee: CoroutineScope, val messages: SnackbarHostState
 }
 
 @Composable
-private fun Appli() {
-    val c = LocalContext.current
+internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) {
     val portee = rememberCoroutineScope()
     val messages = remember { SnackbarHostState() }
     val p = remember { Pilote(portee, messages) }
@@ -108,8 +120,6 @@ private fun Appli() {
     LaunchedEffect(Unit) { p.actualiser() }
     LaunchedEffect(Unit) {
         p.nouvelle = MiseAJour.chercher()
-        val v = p.nouvelle
-        if (v != null && Stockage.majAuto && MiseAJour.autorisee(c)) mettreAJour(c, p, v)
     }
 
     val onglets = listOf(
@@ -120,13 +130,16 @@ private fun Appli() {
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(messages) },
         bottomBar = {
+            Column {
+            BarreInfo(p)
             NavigationBar {
                 onglets.forEachIndexed { i, (nom, icone) ->
                     NavigationBarItem(
                         selected = onglet == i, onClick = { onglet = i },
-                        icon = { Icon(icone, null) }, label = { Text(nom) }
+                        icon = { Icon(icone, null) }, label = { Text(nom, maxLines = 1, softWrap = false) }
                     )
                 }
+            }
             }
         }
     ) { marges ->
@@ -135,7 +148,7 @@ private fun Appli() {
                 0 -> EcranAccueil(p)
                 1 -> EcranRadio(p)
                 2 -> EcranCorps(p)
-                else -> EcranLapin(p)
+                else -> EcranLapin(p, apparence, choisirApparence)
             }
         }
     }
@@ -144,7 +157,7 @@ private fun Appli() {
 suspend fun mettreAJour(c: android.content.Context, p: Pilote, v: NouvelleVersion) {
     if (p.progres != null) return
     if (!MiseAJour.autorisee(c)) {
-        p.messages.showSnackbar("Autorise Nabaztag+ à installer ses mises à jour, puis reviens ici")
+        p.messages.showSnackbar("Autorise l'installation, puis reviens toucher « Mettre à jour »")
         MiseAJour.demanderAutorisation(c)
         return
     }
