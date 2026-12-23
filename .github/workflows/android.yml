@@ -4,7 +4,7 @@ name: Android
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", ".github/workflows/android.yml", ".github/essai-ecrans.sh"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -63,6 +63,33 @@ jobs:
           name: nabplus
           path: sortie/
 
+  essai:
+    needs: fabriquer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: nabplus
+          path: sortie
+      - name: Acceleration materielle
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/essai-ecrans.sh
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: captures
+          path: captures/
+
   # Lecture seule, et seulement les NOMS des champs : le journal d'un depot public est public
   api-terrier:
     runs-on: ubuntu-latest
@@ -99,7 +126,7 @@ jobs:
           PY
 
   publier:
-    needs: fabriquer
+    needs: [fabriquer, essai]
     if: github.ref == 'refs/heads/main' && needs.fabriquer.outputs.signee == 'oui'
     runs-on: ubuntu-latest
     permissions:
