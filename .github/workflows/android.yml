@@ -66,6 +66,8 @@ jobs:
   essai:
     needs: fabriquer
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
@@ -89,6 +91,13 @@ jobs:
         with:
           name: captures
           path: captures/
+      - name: Captures dans la branche « captures » (appli vide, aucune donnee)
+        if: always()
+        run: |
+          [ -d captures ] || exit 0
+          cd captures && git init -q -b captures && git add . 
+          git -c user.name="github-actions" -c user.email="actions@github.com" commit -qm "Captures ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" captures
 
   # Lecture seule, et seulement les NOMS des champs : le journal d'un depot public est public
   api-terrier:
