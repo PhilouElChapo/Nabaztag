@@ -140,8 +140,8 @@ object Terrier {
     }
 
     /** Couleur « #rrggbb » de chaque lumiere, par son nom dans l'API (top = le nez). */
-    suspend fun lumieres(couleurs: Map<String, String>) =
-        commande("Lumières", "/leds", JSONObject().put("leds", JSONObject(couleurs)))
+    suspend fun lumieres(couleurs: Map<String, String>, secondes: Int) =
+        commande("Lumières", "/leds", JSONObject().put("leds", JSONObject(couleurs)).put("seconds", secondes))
 
     /** Horaires au format « 22:15 ». */
     suspend fun nuit(active: Boolean, de: String = "", a: String = ""): Reponse {
@@ -169,10 +169,6 @@ object Terrier {
 
     suspend fun respiration(couleur: String) = commande("Respiration : $couleur", "/breath", JSONObject().put("colour", couleur))
 
-    /** Couleurs que le lapin sait respirer au repos, lues sur le Terrier. */
-    suspend fun couleursRespiration(): Pair<Reponse, List<String>> =
-        appel("GET", lapin("/palette")).let { it to if (it.ok) lireRespirations(it.corps) else emptyList() }
-
     suspend fun danses(): Pair<Reponse, List<Danse>> =
         appel("GET", lapin("/choreographies")).let { it to if (it.ok) lireDanses(it.corps) else emptyList() }
 
@@ -192,9 +188,10 @@ object Terrier {
 
     suspend fun eteindreVentre() = commande("Lumières éteintes", "/belly/clear")
 
-    suspend fun veilleuse(oui: Boolean, hex: String, niveau: Int) = commande(
+    /** couleur : un nom de COULEURS_VENTRE ; niveau : 1 a 5. */
+    suspend fun veilleuse(oui: Boolean, couleur: String, niveau: Int) = commande(
         if (oui) "Veilleuse allumée" else "Veilleuse éteinte", "/nightlight",
-        if (oui) JSONObject().put("on", true).put("colour", hex).put("level", niveau) else JSONObject().put("on", false)
+        if (oui) JSONObject().put("on", true).put("colour", couleur).put("level", niveau) else JSONObject().put("on", false)
     )
 
     /** Fait ecouter le lapin par son micro. La reponse brute sert a savoir si le Terrier rend la phrase entendue. */
@@ -269,11 +266,25 @@ fun lireDanses(s: String): List<Danse> {
     }.sortedBy { it.nom.lowercase() }
 }
 
-fun lireRespirations(s: String): List<String> = when (val b = chercher(s, "breath") ?: chercher(s, "breathing")) {
-    is JSONArray -> (0 until b.length()).mapNotNull { b.optJSONObject(it)?.optString("name") ?: b.optString(it) }
-    is JSONObject -> b.keys().asSequence().toList()
-    else -> emptyList()
-}.filter { it.isNotEmpty() }
+/** Ce que le lapin a entendu et repondu, en clair. */
+fun lireEcoute(r: Reponse): String {
+    if (!r.ok) return when {
+        r.corps.contains("api key", true) ->
+            "Le Terrier a bien enregistré ta voix, mais sa clef de reconnaissance vocale est refusée. Elle se corrige sur le site du Terrier, dans les réglages d'écoute du lapin, pas dans cette appli."
+        r.code == -1 -> r.corps
+        else -> r.erreur
+    }
+    val o = try { JSONObject(r.corps) } catch (e: Exception) { return r.corps }
+    val entendu = o.optString("heard")
+    if (entendu.isEmpty()) return if (o.optString("reason") == "silence") "Le lapin n'a rien entendu : parle plus près, juste après le signal." else r.corps
+    return "Entendu : $entendu" + o.optString("answer").let { if (it.isEmpty()) "" else "\nRéponse : $it" }
+}
+
+/** Les seules couleurs du ventre et de la respiration (nom de l'API, nom affiche, teinte). */
+val COULEURS_VENTRE = listOf(
+    Triple("red", "Rouge", 0xFFFF1A1A), Triple("yellow", "Jaune", 0xFFFFD400), Triple("green", "Vert", 0xFF00C853),
+    Triple("cyan", "Cyan", 0xFF00B8D4), Triple("blue", "Bleu", 0xFF2979FF), Triple("violet", "Violet", 0xFF7B3FE4), Triple("white", "Blanc", 0xFFFFFFFF)
+)
 
 private fun objets(s: String, cle: String): List<JSONObject> = try {
     val t = s.trim()

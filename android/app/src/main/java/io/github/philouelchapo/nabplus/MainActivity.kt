@@ -65,7 +65,15 @@ class MainActivity : ComponentActivity() {
             ThemeNab(sombre) { Appli(apparence) { apparence = it; Stockage.apparence = it } }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        reprises++
+    }
 }
+
+/** Compte les retours dans l'appli : a chacun, on relit l'etat du lapin et les mises a jour. */
+private var reprises by mutableIntStateOf(0)
 
 /** Couleurs du fond d'ecran (Android 12 et plus), sinon le violet du logo. */
 @Composable
@@ -85,6 +93,27 @@ class Pilote(private val portee: CoroutineScope, val messages: SnackbarHostState
     var occupe by mutableStateOf(false)
     var nouvelle by mutableStateOf<NouvelleVersion?>(null)
     var progres by mutableStateOf<Float?>(null)
+    /** Fenetre de mise a jour ouverte, et ce qu'elle doit dire (autorisation, echec). */
+    var montrerMaj by mutableStateOf(false)
+    var messageMaj by mutableStateOf<String?>(null)
+    var attendAutorisation = false
+    private var remise = ""
+    private var derniereRecherche = 0L
+
+    /** A l'ouverture et a chaque retour, au plus toutes les 10 minutes. « Plus tard » vaut jusqu'au prochain demarrage. */
+    suspend fun chercherMaj() {
+        val t = System.currentTimeMillis()
+        if (progres != null || t - derniereRecherche < 600_000) return
+        derniereRecherche = t
+        nouvelle = MiseAJour.chercher() ?: nouvelle
+        nouvelle?.let { if (it.version != remise) montrerMaj = true }
+    }
+
+    fun plusTard() {
+        remise = nouvelle?.version.orEmpty()
+        montrerMaj = false
+        messageMaj = null
+    }
     var journal by mutableStateOf(Stockage.journal())
 
     val pret get() = Stockage.jeton.isNotEmpty() && Stockage.mac.isNotEmpty()
@@ -119,10 +148,13 @@ internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) 
     val p = remember { Pilote(portee, messages) }
     var onglet by rememberSaveable { mutableIntStateOf(if (Stockage.jeton.isEmpty()) 3 else 0) }
 
-    LaunchedEffect(Unit) { p.actualiser() }
-    LaunchedEffect(Unit) {
-        p.nouvelle = MiseAJour.chercher()
+    val c = LocalContext.current
+    LaunchedEffect(reprises) { p.actualiser() }
+    LaunchedEffect(reprises) {
+        val v = p.nouvelle
+        if (p.attendAutorisation && v != null && MiseAJour.autorisee(c)) p.faire { mettreAJour(c, p, v) } else p.chercherMaj()
     }
+    if (p.montrerMaj) p.nouvelle?.let { v -> FenetreMaj(p, v) { p.faire { mettreAJour(c, p, v) } } }
 
     val onglets = listOf(
         "Accueil" to Icons.Filled.Home, "Radio" to Icons.Filled.PlayArrow,
@@ -161,8 +193,12 @@ internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) 
 
 suspend fun mettreAJour(c: android.content.Context, p: Pilote, v: NouvelleVersion) {
     if (p.progres != null) return
+    p.montrerMaj = true
+    p.attendAutorisation = false
+    p.messageMaj = null
     if (!MiseAJour.autorisee(c)) {
-        p.messages.showSnackbar("Autorise l'installation, puis reviens toucher « Mettre à jour »")
+        p.messageMaj = "Autorise Nabaztag+ à installer des applis, puis reviens ici : la mise à jour reprendra seule."
+        p.attendAutorisation = true
         MiseAJour.demanderAutorisation(c)
         return
     }
@@ -170,5 +206,5 @@ suspend fun mettreAJour(c: android.content.Context, p: Pilote, v: NouvelleVersio
     val e = MiseAJour.installer(c, v) { p.progres = it }
     p.progres = null
     p.journal = Stockage.journal()
-    if (e != null) p.messages.showSnackbar(e)
+    p.messageMaj = e ?: "Téléchargée. Réponds à la demande d'installation d'Android."
 }

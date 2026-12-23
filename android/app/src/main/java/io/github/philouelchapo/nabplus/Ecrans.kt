@@ -152,8 +152,8 @@ fun EcranAccueil(p: Pilote) = Page {
             else {
                 if (v.notes.isNotEmpty()) Text(v.notes, style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { p.faire { mettreAJour(c, p, v) } }) { Text("Mettre à jour") }
-                    TextButton(onClick = { p.nouvelle = null }) { Text("Plus tard") }
+                    Button(onClick = { p.faire { mettreAJour(c, p, v) } }) { Text("Télécharger") }
+                    TextButton(onClick = { p.plusTard(); p.nouvelle = null }) { Text("Plus tard") }
                 }
             }
         }
@@ -227,6 +227,29 @@ fun EcranAccueil(p: Pilote) = Page {
         }
     }
     panne()?.let { Alerte(it) }
+}
+
+/** S'ouvre toute seule, quel que soit l'onglet, des qu'une nouvelle version est publiee. */
+@Composable
+internal fun FenetreMaj(p: Pilote, v: NouvelleVersion, telecharger: () -> Unit) {
+    val pr = p.progres
+    AlertDialog(
+        onDismissRequest = { if (pr == null) p.plusTard() },
+        title = { Text("Nouvelle version ${v.version}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Tu as la ${BuildConfig.VERSION_NAME}.")
+                if (pr != null) {
+                    LinearProgressIndicator(progress = { pr }, modifier = Modifier.fillMaxWidth())
+                    Text("Téléchargement : ${(pr * 100).roundToInt()} %")
+                }
+                p.messageMaj?.let { Text(it, fontWeight = FontWeight.Bold) }
+                if (v.notes.isNotEmpty()) Text(v.notes, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { Button(onClick = telecharger, enabled = pr == null) { Text("Télécharger") } },
+        dismissButton = { TextButton(onClick = { p.plusTard() }, enabled = pr == null) { Text("Plus tard") } }
+    )
 }
 
 /** Annonce redigee : le texte arrive dans « Faire parler », ou il se relit avant d'etre dit. */
@@ -368,9 +391,9 @@ private fun hex(v: Long) = "#%06x".format(v and 0xFFFFFF)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Palette(choix: Long, choisir: (Long) -> Unit) =
+private fun Palette(choix: Long, couleurs: List<Pair<String, Long>> = COULEURS, choisir: (Long) -> Unit) =
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        COULEURS.forEach { (nom, v) ->
+        couleurs.forEach { (nom, v) ->
             Box(
                 Modifier.size(48.dp).clip(CircleShape)
                     .background(if (choix == v) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
@@ -485,8 +508,13 @@ private fun Lumieres(p: Pilote) = Carte("Lumières") {
     Text("Lumière choisie : " + LAMPES.first { it.cle == choix }.nom, fontWeight = FontWeight.Bold)
     val actuelle = teintes[choix] ?: ETEINTE
     Palette(actuelle) { teintes[choix] = it }
+    var duree by rememberSaveable { mutableIntStateOf(600) }
+    Text("Garder allumé")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { p.lancer { Terrier.lumieres(teintes.mapValues { hex(it.value) }) } }) { Text("Envoyer au lapin") }
+        listOf(10 to "10 s", 60 to "1 min", 600 to "10 min", 3600 to "1 h").forEach { (s, n) -> FilterChip(duree == s, { duree = s }, { Text(n) }) }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { p.lancer { Terrier.lumieres(teintes.mapValues { hex(it.value) }, duree) } }) { Text("Envoyer au lapin") }
         FilledTonalButton(onClick = { teintes[choix] = ETEINTE }) { Text("Eteindre celle-ci") }
         FilledTonalButton(onClick = { LAMPES.forEach { teintes[it.cle] = actuelle } }) { Text("Même couleur partout") }
         OutlinedButton(onClick = { p.lancer { Terrier.eteindreVentre() } }) { Text("Tout éteindre") }
@@ -495,35 +523,22 @@ private fun Lumieres(p: Pilote) = Carte("Lumières") {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Respiration(p: Pilote) = Carte("Au repos") {
-    var niveau by rememberSaveable { mutableFloatStateOf(40f) }
-    var teinte by rememberSaveable { mutableStateOf(0xFFFF7F00) }
-    var couleurs by remember { mutableStateOf<List<String>?>(null) }
-    Text("Respiration : la couleur du lapin quand il ne fait rien.")
-    couleurs?.let { l ->
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            l.forEach { n -> FilledTonalButton(onClick = { p.lancer { Terrier.respiration(n) } }) { Text(COULEURS_FR[n] ?: n) } }
-        }
-    }
-    TextButton(onClick = {
-        p.faire {
-            val (r, l) = Terrier.couleursRespiration()
-            if (r.ok && l.isNotEmpty()) couleurs = l else p.messages.showSnackbar(if (r.ok) "Le Terrier ne donne pas ces couleurs" else r.erreur)
-        }
-    }) { Text(if (couleurs == null) "Voir les couleurs possibles" else "Recharger") }
-    Text("Veilleuse : ${niveau.roundToInt()} %")
-    Slider(niveau, { niveau = it }, valueRange = 5f..100f)
-    Palette(teinte) { teinte = it }
+private fun Respiration(p: Pilote) = Carte("Veilleuse et repos") {
+    var niveau by rememberSaveable { mutableFloatStateOf(3f) }
+    var teinte by rememberSaveable { mutableStateOf(COULEURS_VENTRE[0].third) }
+    val nom = COULEURS_VENTRE.first { it.third == teinte }
+    Text("Le lapin connaît sept couleurs pour ces deux réglages.", style = MaterialTheme.typography.bodyMedium)
+    Palette(teinte, COULEURS_VENTRE.map { it.second to it.third }) { teinte = it }
+    Text("Couleur choisie : ${nom.second}", fontWeight = FontWeight.Bold)
+    Text("Force de la veilleuse : ${niveau.roundToInt()} sur 5")
+    Slider(niveau, { niveau = it }, valueRange = 1f..5f, steps = 3)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = { p.lancer { Terrier.veilleuse(true, hex(teinte), niveau.roundToInt()) } }) { Text("Allumer la veilleuse") }
-        OutlinedButton(onClick = { p.lancer { Terrier.veilleuse(false, "", 0) } }) { Text("L'éteindre") }
+        Button(onClick = { p.lancer("Veilleuse allumée") { Terrier.veilleuse(true, nom.first, niveau.roundToInt()) } }) { Text("Allumer la veilleuse") }
+        OutlinedButton(onClick = { p.lancer("Veilleuse éteinte") { Terrier.veilleuse(false, "", 0) } }) { Text("L'éteindre") }
+        FilledTonalButton(onClick = { p.lancer("Le lapin respire en ${nom.second.lowercase()}") { Terrier.respiration(nom.first) } }) { Text("Respirer dans cette couleur") }
     }
+    Text("La veilleuse reste allumée. La respiration est la petite lumière du lapin au repos.", style = MaterialTheme.typography.bodySmall)
 }
-
-private val COULEURS_FR = mapOf(
-    "blue" to "Bleu", "green" to "Vert", "cyan" to "Cyan", "red" to "Rouge", "violet" to "Violet", "purple" to "Violet", "yellow" to "Jaune",
-    "white" to "Blanc", "orange" to "Orange", "pink" to "Rose", "off" to "Aucune", "none" to "Aucune"
-)
 
 // ------------------------------------------------------------------ Lapin, reglages, journal
 
@@ -718,7 +733,7 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
     var reponse by remember { mutableStateOf("") }
     Carte("Test du micro") {
         Text("Appuie, attends le signal du lapin, puis parle pendant 5 secondes.", style = MaterialTheme.typography.bodyMedium)
-        Button(enabled = !p.occupe, onClick = { reponse = ""; p.lancer { Terrier.ecouter(5).also { reponse = "${it.code} ${it.corps}" } } }) { Text("Ecouter par le lapin") }
+        Button(enabled = !p.occupe, onClick = { reponse = ""; p.lancer { Terrier.ecouter(5).also { reponse = lireEcoute(it) } } }) { Text("Ecouter par le lapin") }
         if (reponse.isNotEmpty()) SelectionContainer { Text(reponse, style = MaterialTheme.typography.bodySmall) }
     }
 
@@ -732,7 +747,7 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
                     if (v != null) mettreAJour(c, p, v)
                     else {
                         p.nouvelle = MiseAJour.chercher()
-                        p.messages.showSnackbar(p.nouvelle?.let { "Version ${it.version} disponible" } ?: "Aucune version plus récente trouvée")
+                        if (p.nouvelle != null) p.montrerMaj = true else p.messages.showSnackbar("Aucune version plus récente trouvée")
                     }
                 }
             }) { Text(if (v != null) "Installer la ${v.version}" else "Chercher une mise à jour") }

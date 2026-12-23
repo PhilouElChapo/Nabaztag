@@ -183,6 +183,8 @@ class TestsTronques {
             "Accueil, erreur" to { Avec(EtatLapin(false, false, null, "Jeton refusé : il faut un jeton avec droit d'écriture")) { EcranAccueil(it) } },
             "Radio" to { Avec(EtatLapin(true, false, 75)) { EcranRadio(it) } },
             "Ajouter un flux" to { AjoutStation({}) {} },
+            "Fenêtre de mise à jour" to { Avec(null, true) { p -> FenetreMaj(p, p.nouvelle!!) {} } },
+            "Fenêtre de mise à jour, téléchargement" to { Avec(null, true) { p -> p.progres = .42f; p.messageMaj = "Mise à jour impossible : téléchargement incomplet"; FenetreMaj(p, p.nouvelle!!) {} } },
             "Corps" to { Avec(null) { EcranCorps(it) } },
             "Lapin" to { Avec(null, true) { EcranLapin(it, Apparence.AUTO, rien) } },
             "Barre d'info" to { Avec(null) { p -> p.progres = .42f; BarreInfo(p) } },

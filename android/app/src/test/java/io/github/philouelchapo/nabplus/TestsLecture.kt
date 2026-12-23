@@ -54,7 +54,9 @@ class TestsLecture {
             assertTrue(d.nom, pas.length() in 1..200)
             assertTrue(d.nom, (0 until pas.length()).none { pas.getJSONObject(it).has("ear") })
         }
-        assertEquals(listOf("violet", "blue"), lireRespirations("""{"breath":["violet","blue"]}"""))
+        assertTrue("clef" in lireEcoute(Reponse(502, """{"error":"Invalid API key"}""")))
+        assertTrue("rien entendu" in lireEcoute(Reponse(200, """{"answer":"","heard":"","ok":true,"reason":"silence"}""")))
+        assertEquals("Entendu : quelle heure est-il\nRéponse : midi", lireEcoute(Reponse(200, """{"heard":"quelle heure est-il","answer":"midi","ok":true}""")))
     }
 
     @Test fun reponsesDuTerrier() {

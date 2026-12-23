@@ -1,5 +1,12 @@
 # Nouveautés de Nabaztag+
 
+## 0.1.4
+
+- Une nouvelle version s'annonce toute seule dans une fenêtre, à l'ouverture et à chaque retour dans l'appli, avec un bouton Télécharger.
+- Veilleuse et respiration : seulement les sept couleurs que le lapin accepte, et une force de 1 à 5.
+- Lumières : choix de la durée, de 10 secondes à 1 heure.
+- Test du micro : la réponse est expliquée en clair.
+
 ## 0.1.3
 
 - Annonces rédigées par Claude ou Gemini (arrivée, matin, soir, libre), avec la météo ; tu relis avant que le lapin parle.
