@@ -4,6 +4,7 @@ set -u
 P=io.github.philouelchapo.nabplus
 mkdir -p captures
 # 1) regle « rien de coupe » : petit ecran, police agrandie, paysage, clair et sombre
+adb shell settings put global hide_error_dialogs 1   # l'accueil d'Android se fige parfois sur ce telephone simule
 adb logcat -c
 (cd android && timeout 25m gradle --no-daemon connectedGithubDebugAndroidTest > essais.log 2>&1); r=$?
 adb logcat -d -s NabTronque:* | sed 's/^.*NabTronque: //' | tee tronques.txt | tail -5
@@ -25,7 +26,7 @@ import re,sys
 m=[x for x in re.findall(r'<node [^>]*>',open('v.xml').read()) if 'text=\"$1\"' in x]
 if m:
     a,b,c,d=map(int,re.search(r'bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]',m[-1]).groups()); print((a+c)//2,(b+d)//2)")
-  [ -n "$xy" ] && adb shell input tap $xy || echo "::warning title=Essai::texte introuvable : $1"
+  [ -n "$xy" ] && adb shell input tap $xy || { echo "::error title=Essai::bouton introuvable : $1"; r=1; }
   sleep 4
 }
 photo() { adb exec-out screencap -p > captures/$1.png; }

@@ -150,23 +150,25 @@ fun EcranAccueil(p: Pilote) = Page {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.lapin), null, Modifier.size(104.dp).alpha(if (e?.enLigne == true && !e.endormi) 1f else .5f))
+            Image(painterResource(R.drawable.lapin), null, Modifier.size(80.dp).alpha(if (e?.enLigne == true && !e.endormi) 1f else .5f))
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(Stockage.nomLapin.ifEmpty { "Mon lapin" }, style = MaterialTheme.typography.labelLarge)
                 Text(
                     when {
-                        !p.pret -> "A configurer"
-                        e == null -> "Je le cherche…"
+                        e == null -> if (p.pret) "Je le cherche…" else "A configurer"
                         !e.enLigne -> "Injoignable"
                         e.endormi -> "Endormi"
                         else -> "Eveillé"
                     },
-                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
                 )
                 if (e?.erreur != null) Text(e.erreur, style = MaterialTheme.typography.bodySmall)
                 else if (e?.volume != null) Text("Volume ${e.volume} %", style = MaterialTheme.typography.bodyMedium)
             }
-            IconButton(onClick = { p.faire { p.etat = null; p.actualiser() } }) { Icon(Icons.Filled.Refresh, "Actualiser l'état") }
+        }
+        TextButton(onClick = { p.faire { p.etat = null; p.actualiser() } }, Modifier.align(Alignment.End).padding(end = 8.dp, bottom = 4.dp)) {
+            Icon(Icons.Filled.Refresh, null, Modifier.padding(end = 6.dp))
+            Text("Actualiser")
         }
     }
     var texte by rememberSaveable { mutableStateOf("") }
