@@ -1,0 +1,129 @@
+package io.github.philouelchapo.nabplus
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Chiffre les clefs saisies dans l'appli avec une clef qui ne quitte pas le coffre d'Android. */
+private object Coffre {
+    private const val ALIAS = "nabplus"
+
+    private fun clef(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        g.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+        )
+        return g.generateKey()
+    }
+
+    fun chiffrer(s: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, clef()) }
+        return Base64.encodeToString(c.iv + c.doFinal(s.toByteArray()), Base64.NO_WRAP)
+    }
+
+    fun lire(s: String): String = try {
+        val b = Base64.decode(s, Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, clef(), GCMParameterSpec(128, b, 0, 12))
+        String(c.doFinal(b, 12, b.size - 12))
+    } catch (e: Exception) {
+        ""
+    }
+}
+
+data class Station(val nom: String, val cle: String = "", val url: String = "")
+
+data class Entree(val quand: Long, val quoi: String, val ok: Boolean) {
+    val heure: String get() = SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE).format(Date(quand))
+}
+
+enum class EtatOreille(val texte: String) { OK("OK"), PANNE("En panne") }
+
+/** Reglages, radios favorites et journal, gardes sur le telephone. */
+object Stockage {
+    private lateinit var p: SharedPreferences
+
+    fun ouvrir(c: Context) {
+        if (!::p.isInitialized) p = c.applicationContext.getSharedPreferences("nabplus", Context.MODE_PRIVATE)
+    }
+
+    var jeton: String
+        get() = p.getString("jeton", "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
+        set(v) = p.edit().putString("jeton", if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()
+
+    var mac: String
+        get() = p.getString("mac", "").orEmpty()
+        set(v) = p.edit().putString("mac", v.lowercase().filter { it in "0123456789abcdef" }).apply()
+
+    var nomLapin: String
+        get() = p.getString("nom", "").orEmpty()
+        set(v) = p.edit().putString("nom", v).apply()
+
+    var oreilleGauche: EtatOreille
+        get() = etat("og")
+        set(v) = p.edit().putString("og", v.name).apply()
+
+    var oreilleDroite: EtatOreille
+        get() = etat("od")
+        set(v) = p.edit().putString("od", v.name).apply()
+
+    private fun etat(k: String) = if (p.getString(k, "") == EtatOreille.PANNE.name) EtatOreille.PANNE else EtatOreille.OK
+
+    var majAuto: Boolean
+        get() = p.getBoolean("majAuto", true)
+        set(v) = p.edit().putBoolean("majAuto", v).apply()
+
+    var dureeRadio: Int
+        get() = p.getInt("duree", 10)
+        set(v) = p.edit().putInt("duree", v).apply()
+
+    var favoris: List<Station>
+        get() {
+            val s = p.getString("favoris", null) ?: return listOf(
+                Station("France Musique", url = "https://icecast.radiofrance.fr/francemusique-midfi.mp3"),
+                Station("RTL2", cle = "rtl2"),
+                Station("franceinfo", url = "https://icecast.radiofrance.fr/franceinfo-midfi.mp3"),
+                Station("FIP", url = "https://icecast.radiofrance.fr/fip-midfi.mp3"),
+            )
+            val a = JSONArray(s)
+            return (0 until a.length()).map { a.getJSONObject(it) }
+                .map { Station(it.getString("n"), it.optString("c"), it.optString("u")) }
+        }
+        set(v) {
+            val a = JSONArray()
+            v.forEach { a.put(JSONObject().put("n", it.nom).put("c", it.cle).put("u", it.url)) }
+            p.edit().putString("favoris", a.toString()).apply()
+        }
+
+    @Synchronized
+    fun noter(quoi: String, ok: Boolean) {
+        val a = JSONArray()
+        a.put(JSONObject().put("t", System.currentTimeMillis()).put("q", quoi.take(300)).put("o", ok))
+        journal().take(199).forEach { a.put(JSONObject().put("t", it.quand).put("q", it.quoi).put("o", it.ok)) }
+        p.edit().putString("journal", a.toString()).apply()
+    }
+
+    fun journal(): List<Entree> {
+        val a = JSONArray(p.getString("journal", "[]"))
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { Entree(it.getLong("t"), it.getString("q"), it.getBoolean("o")) }
+    }
+
+    fun viderJournal() = p.edit().remove("journal").apply()
+}

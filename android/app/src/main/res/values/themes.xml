@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fond_icone">#6D3FE0</color>
+    <style name="Theme.Nab" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

@@ -1,0 +1,124 @@
+# Fabrique l'appli Android quand android/ change. Publication « android-vX.Y.Z » (numero : android/version.txt).
+# Secrets de signature, memes noms que PhilPDF : ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+name: Android
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android
+jobs:
+  fabriquer:
+    runs-on: ubuntu-latest
+    outputs:
+      signee: ${{ steps.clef.outputs.signee }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Clef de signature
+        id: clef
+        env:
+          B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$B64" ]; then
+            echo "$B64" | base64 -d > "$RUNNER_TEMP/nab.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/nab.jks" >> "$GITHUB_ENV"
+            echo "signee=oui" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Signature::clef du depot"
+          else
+            echo "signee=non" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Signature::secret ANDROID_KEYSTORE_B64 absent, APK d'essai non publiee"
+          fi
+      - name: Essais et APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set +e
+          gradle --no-daemon testGithubReleaseUnitTest assembleGithubRelease bundlePlayRelease lintVitalGithubRelease > fabrication.log 2>&1; r=$?
+          tail -n 60 fabrication.log
+          if [ $r -ne 0 ]; then
+            { grep -E "^e: |error:|FAILED|Assertion" fabrication.log; grep -A6 "What went wrong" fabrication.log; } | head -n 10 | cut -c1-400 | while IFS= read -r l; do echo "::error title=Android::$l"; done
+            exit 1
+          fi
+          v=$(tr -d ' \r\n' < version.txt)
+          mkdir ../sortie
+          cp app/build/outputs/apk/github/release/app-github-release.apk ../sortie/NabaztagPlus.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab "../sortie/NabPlus-GooglePlay-$v.aab"
+          ls -la ../sortie
+          echo "::notice title=APK::$(du -k ../sortie/NabaztagPlus.apk | cut -f1) Ko"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: nabplus
+          path: sortie/
+
+  # Lecture seule, et seulement les NOMS des champs : le journal d'un depot public est public
+  api-terrier:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Forme des reponses
+        env:
+          JETON: ${{ secrets.TOKEN_NABAZTAG }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          j = os.environ.get("JETON", "").strip()
+          if not j:
+              print("::warning title=Terrier::secret TOKEN_NABAZTAG absent"); raise SystemExit
+          def lire(c):
+              q = urllib.request.Request("https://terrier.cyberloutre.fr/api" + c, headers={"Authorization": "Bearer " + j, "User-Agent": "NabaztagPlus/essai"})
+              try:
+                  with urllib.request.urlopen(q, timeout=20) as r: return r.status, json.load(r)
+              except urllib.error.HTTPError as e: return e.code, None
+              except Exception as e: return type(e).__name__, None
+          def forme(o, n=0):
+              if isinstance(o, dict): return "{" + ",".join(k + ":" + forme(v, n + 1) for k, v in list(o.items())[:40]) + "}" if n < 3 else "{}"
+              if isinstance(o, list): return "[" + (forme(o[0], n + 1) if o else "") + "]"
+              return type(o).__name__
+          s, l = lire("/rabbits")
+          print("::notice title=rabbits::" + str(s) + " " + forme(l)[:900])
+          s2, r = lire("/radios")
+          print("::notice title=radios::" + str(s2) + " " + forme(r)[:300])
+          a = l if isinstance(l, list) else (l or {}).get("rabbits", [])
+          for x in a[:1]:
+              for c in ("/state", "", "/button"):
+                  s, o = lire("/rabbits/" + str(x.get("mac")) + c)
+                  print("::notice title=lapin" + c + "::" + str(s) + " " + forme(o)[:1800])
+          PY
+
+  publier:
+    needs: fabriquer
+    if: github.ref == 'refs/heads/main' && needs.fabriquer.outputs.signee == 'oui'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: echo "V=$(tr -d ' \r\n' < android/version.txt)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v5
+        with:
+          name: nabplus
+          path: sortie
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v${{ env.V }}
+          name: Nabaztag+ ${{ env.V }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ startsWith(env.V, '0.') }}
+          body: |
+            Nabaztag+ ${{ env.V }} pour Android 8 et plus.
+            - NabaztagPlus.apk : a ouvrir sur le telephone. L'appli se met ensuite a jour elle-meme.
+            - NabPlus-GooglePlay-x.y.z.aab : paquet pour la Play Console, pas a installer.
+          files: sortie/*
