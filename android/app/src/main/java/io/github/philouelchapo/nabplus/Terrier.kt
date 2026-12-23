@@ -132,15 +132,31 @@ object Terrier {
             refus("Tai-chi bloqué : il fait tourner l'oreille en panne")
         else commande("Tai-chi", "/taichi")
 
+    suspend fun arreterTaichi() = commande("Arrêt du tai-chi", "/taichi", JSONObject().put("stop", true))
+
     private fun refus(pourquoi: String): Reponse {
         Stockage.noter(pourquoi, false)
         return Reponse(-1, pourquoi)
     }
 
-    suspend fun lumieres(hex: String): Reponse {
-        val l = JSONObject()
-        listOf("top", "left", "middle", "right", "bottom").forEach { l.put(it, hex) }
-        return commande("Lumières $hex", "/leds", JSONObject().put("leds", l))
+    /** Couleur « #rrggbb » de chaque lumiere, par son nom dans l'API (top = le nez). */
+    suspend fun lumieres(couleurs: Map<String, String>) =
+        commande("Lumières", "/leds", JSONObject().put("leds", JSONObject(couleurs)))
+
+    suspend fun respiration(couleur: String) = commande("Respiration : $couleur", "/breath", JSONObject().put("colour", couleur))
+
+    /** Couleurs que le lapin sait respirer au repos, lues sur le Terrier. */
+    suspend fun couleursRespiration(): Pair<Reponse, List<String>> =
+        appel("GET", lapin("/palette")).let { it to if (it.ok) lireRespirations(it.corps) else emptyList() }
+
+    suspend fun danses(): Pair<Reponse, List<Danse>> =
+        appel("GET", lapin("/choreographies")).let { it to if (it.ok) lireDanses(it.corps) else emptyList() }
+
+    suspend fun danser(d: Danse): Reponse {
+        val g = Stockage.oreilleGauche == EtatOreille.PANNE && "left" in d.oreilles
+        val dr = Stockage.oreilleDroite == EtatOreille.PANNE && "right" in d.oreilles
+        return if (g || dr) refus("« ${d.nom} » bloquée : elle fait tourner l'oreille en panne")
+        else commande("Danse ${d.nom}", "/choreography", JSONObject().put("name", d.nom))
     }
 
     suspend fun eteindreVentre() = commande("Lumières éteintes", "/belly/clear")
@@ -154,6 +170,9 @@ object Terrier {
     suspend fun ecouter(secondes: Int) = commande("Ecoute du micro, puis attente de la réponse", "/listen", JSONObject().put("seconds", secondes), 60_000)
 }
 
+/** Une choregraphie enregistree sur la page du lapin, et les oreilles qu'elle fait bouger. */
+data class Danse(val nom: String, val oreilles: Set<String>)
+
 // ---- lecture des reponses (fonctions pures, testees dans TestsLecture) ----
 
 fun lireLapins(s: String): List<Lapin> = objets(s, "rabbits").mapNotNull { o ->
@@ -165,6 +184,25 @@ fun lireStations(s: String): List<Station> = objets(s, "radios").mapNotNull { o 
     val k = o.optString("key").ifEmpty { o.optString("id") }
     if (k.isEmpty()) null else Station(o.optString("name").ifEmpty { k }, cle = k)
 }.let(::classer)
+
+fun lireDanses(s: String): List<Danse> {
+    val brut = chercher(s, "choreographies") ?: try { if (s.trim().startsWith("[")) JSONArray(s) else null } catch (e: Exception) { null }
+    val l: List<Pair<String, Any?>> = when (brut) {
+        is JSONArray -> (0 until brut.length()).mapNotNull { brut.optJSONObject(it) }.map { it.optString("name") to it.opt("steps") }
+        is JSONObject -> brut.keys().asSequence().map { it to (brut.optJSONObject(it)?.opt("steps") ?: brut.opt(it)) }.toList()
+        else -> emptyList()
+    }
+    return l.filter { it.first.isNotEmpty() }.map { (nom, pas) ->
+        val o = (pas as? JSONArray)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("ear")?.ifEmpty { null } }.toSet() }
+        Danse(nom, o ?: setOf("left", "right"))          // pas inconnus : on suppose qu'elle bouge les deux
+    }.sortedBy { it.nom.lowercase() }
+}
+
+fun lireRespirations(s: String): List<String> = when (val b = chercher(s, "breath") ?: chercher(s, "breathing")) {
+    is JSONArray -> (0 until b.length()).mapNotNull { b.optJSONObject(it)?.optString("name") ?: b.optString(it) }
+    is JSONObject -> b.keys().asSequence().toList()
+    else -> emptyList()
+}.filter { it.isNotEmpty() }
 
 private fun objets(s: String, cle: String): List<JSONObject> = try {
     val t = s.trim()

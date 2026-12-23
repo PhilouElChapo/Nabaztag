@@ -140,7 +140,9 @@ jobs:
           print("::notice title=radios::" + str(s2) + " " + forme(r)[:300])
           a = l if isinstance(l, list) else (l or {}).get("rabbits", [])
           for x in a[:1]:
-              for c in ("/state", "", "/button"):
+              s, o = lire("/rabbits/" + str(x.get("mac")) + "/palette")      # catalogue de couleurs, rien de personnel
+              print("::notice title=palette::" + str(s) + " " + json.dumps(o, ensure_ascii=False)[:2500])
+              for c in ("/state", "", "/button", "/choreographies", "/voices"):
                   s, o = lire("/rabbits/" + str(x.get("mac")) + c)
                   print("::notice title=lapin" + c + "::" + str(s) + " " + forme(o)[:1800])
           PY

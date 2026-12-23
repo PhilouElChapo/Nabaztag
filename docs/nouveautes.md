@@ -1,5 +1,13 @@
 # Nouveautés de Nabaztag+
 
+## 0.1.2
+
+- Faire parler : bouton micro, tu parles au téléphone et le texte s'écrit ; tu le relis, puis le lapin le dit.
+- Radio : toute la liste du Terrier, à chercher, écouter ou garder en favori.
+- Corps : les lumières se choisissent directement sur le lapin (nez, gauche, milieu, droite, bas).
+- Corps : danses enregistrées sur la page du lapin, et couleur de sa respiration au repos.
+- Une icône pour chaque action rapide, et un lapin blanc pour l'onglet Corps.
+
 ## 0.1.1
 
 - Mode clair, mode sombre, ou automatique : onglet Lapin, Apparence.

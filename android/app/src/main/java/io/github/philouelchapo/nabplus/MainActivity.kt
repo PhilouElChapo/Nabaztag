@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -40,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -124,7 +126,7 @@ internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) 
 
     val onglets = listOf(
         "Accueil" to Icons.Filled.Home, "Radio" to Icons.Filled.PlayArrow,
-        "Corps" to Icons.Filled.Face, "Lapin" to Icons.Filled.Settings
+        "Corps" to null, "Lapin" to Icons.Filled.Settings
     )
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -136,7 +138,10 @@ internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) 
                 onglets.forEachIndexed { i, (nom, icone) ->
                     NavigationBarItem(
                         selected = onglet == i, onClick = { onglet = i },
-                        icon = { Icon(icone, null) }, label = { Text(nom, maxLines = 1, softWrap = false) }
+                        icon = {
+                            if (icone != null) Icon(icone, null)
+                            else Icon(painterResource(R.drawable.ic_lapin_blanc), null, Modifier.size(28.dp), tint = Color.Unspecified)
+                        }, label = { Text(nom, maxLines = 1, softWrap = false) }
                     )
                 }
             }

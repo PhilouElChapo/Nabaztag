@@ -1,5 +1,19 @@
 package io.github.philouelchapo.nabplus
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect as ComposeRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -173,22 +187,49 @@ fun EcranAccueil(p: Pilote) = Page {
     }
     var texte by rememberSaveable { mutableStateOf("") }
     Carte("Faire parler") {
-        OutlinedTextField(texte, { texte = it }, Modifier.fillMaxWidth(), placeholder = { Text("Le café est prêt !") }, minLines = 2)
-        Button(onClick = { p.lancer { Terrier.dire(texte) } }, enabled = texte.isNotBlank() && !p.occupe) { Text("Dire") }
+        val dictee = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { texte = (texte.trim() + " " + it).trim() }
+        }
+        OutlinedTextField(
+            texte, { texte = it }, Modifier.fillMaxWidth(), placeholder = { Text("Le café est prêt !") }, minLines = 2,
+            trailingIcon = {
+                IconButton(onClick = {
+                    val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Parle : le texte s'écrira tout seul")
+                    try { dictee.launch(i) } catch (_: ActivityNotFoundException) {
+                        p.faire { p.messages.showSnackbar("Ce téléphone n'a pas de reconnaissance vocale") }
+                    }
+                }) { Icon(painterResource(R.drawable.ic_micro), "Dicter au téléphone") }
+            }
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { p.lancer { Terrier.dire(texte) } }, enabled = texte.isNotBlank() && !p.occupe) { Text("Dire") }
+            if (texte.isNotEmpty()) TextButton(onClick = { texte = "" }) { Text("Effacer") }
+        }
     }
 
     Carte("Actions rapides") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val dort = e?.endormi == true
-            FilledTonalButton(onClick = { p.lancer(relire = true) { Terrier.dormir(!dort) } }) { Text(if (dort) "Réveiller" else "Dodo") }
-            listOf("joke" to "Blague", "compliment" to "Compliment", "time" to "Heure", "horoscope" to "Horoscope", "news" to "Infos", "weather" to "Météo")
-                .forEach { (k, n) -> FilledTonalButton(onClick = { p.lancer { Terrier.maintenant(k, n) } }) { Text(n) } }
+            ActionIcone(if (dort) R.drawable.ic_reveil else R.drawable.ic_dodo, if (dort) "Réveiller" else "Dodo") { p.lancer(relire = true) { Terrier.dormir(!dort) } }
+            listOf(
+                Triple("joke", "Blague", R.drawable.ic_blague), Triple("compliment", "Compliment", R.drawable.ic_compliment),
+                Triple("time", "Heure", R.drawable.ic_heure), Triple("horoscope", "Horoscope", R.drawable.ic_horoscope),
+                Triple("news", "Infos", R.drawable.ic_infos), Triple("weather", "Météo", R.drawable.ic_meteo)
+            ).forEach { (k, n, i) -> ActionIcone(i, n) { p.lancer { Terrier.maintenant(k, n) } } }
             Stockage.favoris.let { f -> f.firstOrNull { it.nom == Stockage.derniereRadio } ?: f.firstOrNull() }?.let { s ->
-                FilledTonalButton(onClick = { ecouterRadio(c, p, s, Stockage.dureeRadio) }) { Text("♪ ${s.nom}") }
+                ActionIcone(R.drawable.ic_radio, s.nom) { ecouterRadio(c, p, s, Stockage.dureeRadio) }
             }
         }
     }
     panne()?.let { Alerte(it) }
+}
+
+@Composable
+private fun ActionIcone(icone: Int, nom: String, action: () -> Unit) = FilledTonalButton(onClick = action) {
+    Icon(painterResource(icone), null, Modifier.size(20.dp))
+    Text(nom, Modifier.padding(start = 8.dp))
 }
 
 private fun ecouterRadio(c: android.content.Context, p: Pilote, s: Station, minutes: Int) =
@@ -222,8 +263,9 @@ fun EcranRadio(p: Pilote) {
                     IconButton(onClick = { ecouterRadio(c, p, s, duree) }) { Icon(Icons.Filled.PlayArrow, "Ecouter ${s.nom} sur le lapin") }
                 }
             }
-            OutlinedButton(onClick = { ajout = true }) { Text("Ajouter une station ou un flux") }
+            OutlinedButton(onClick = { ajout = true }) { Text("Ajouter un flux par son adresse") }
         }
+        ToutesLesRadios(p, favoris, { ecouterRadio(c, p, it, duree) }) { favoris = classer(favoris + it); Stockage.favoris = favoris }
         var volume by remember(p.etat?.volume) { mutableFloatStateOf((p.etat?.volume ?: 70).toFloat()) }
         Carte("Volume : ${volume.roundToInt()} %") {
             Slider(volume, { volume = it }, valueRange = 0f..100f, onValueChangeFinished = { p.lancer(relire = true) { Terrier.volume(volume.roundToInt()) } })
@@ -233,33 +275,56 @@ fun EcranRadio(p: Pilote) {
     if (ajout) AjoutStation({ ajout = false }) { favoris = classer(favoris + it); Stockage.favoris = favoris; ajout = false }
 }
 
+/** Toutes les radios que le Terrier sait jouer : chercher, ecouter, garder en favori. */
 @Composable
-internal fun AjoutStation(fermer: () -> Unit, connues: List<Station>? = null, ajouter: (Station) -> Unit) {
-    var nom by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var stations by remember { mutableStateOf(connues) }
-    LaunchedEffect(Unit) { if (connues == null) stations = Terrier.stations() }
-    AlertDialog(
-        onDismissRequest = fermer,
-        title = { Text("Ajouter une radio") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(nom, { nom = it }, label = { Text("Nom ou recherche") }, singleLine = true)
-                OutlinedTextField(url, { url = it }, label = { Text("Adresse du flux (facultatif)") }, singleLine = true)
-                val l = stations
-                when {
-                    l == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    l.isEmpty() -> Text("Liste du Terrier indisponible : saisis un nom et une adresse.")
-                    else -> LazyColumn(Modifier.weight(1f, false).heightIn(max = 260.dp)) {
-                        items(l.filter { it.nom.contains(nom, true) }) { s ->
-                            Text(s.nom, Modifier.fillMaxWidth().clickable { ajouter(s) }.padding(vertical = 14.dp))
-                        }
+internal fun ToutesLesRadios(p: Pilote, favoris: List<Station>, ecouter: (Station) -> Unit, garder: (Station) -> Unit) {
+    var liste by remember { mutableStateOf(Stockage.toutesRadios) }
+    var cherche by rememberSaveable { mutableStateOf("") }
+    var charge by remember { mutableStateOf(false) }
+    Carte("Toutes les radios" + if (liste.isNotEmpty()) " (${liste.size})" else "") {
+        FilledTonalButton(enabled = !charge, onClick = {
+            charge = true
+            p.faire {
+                val l = Terrier.stations()
+                charge = false
+                if (l.isEmpty()) p.messages.showSnackbar("Liste indisponible : vérifie le jeton et Internet")
+                else { liste = l; Stockage.toutesRadios = l }
+            }
+        }) { Text(if (charge) "Téléchargement…" else if (liste.isEmpty()) "Télécharger la liste" else "Mettre la liste à jour") }
+        if (charge) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (liste.isNotEmpty()) {
+            OutlinedTextField(cherche, { cherche = it }, Modifier.fillMaxWidth(), label = { Text("Chercher une radio") }, singleLine = true)
+            val vues = liste.filter { it.nom.contains(cherche.trim(), true) }
+            if (vues.isEmpty()) Text("Aucune radio de ce nom.")
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                items(vues) { s ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.nom, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        if (favoris.none { it.cle == s.cle })
+                            IconButton(onClick = { garder(s) }) { Icon(painterResource(R.drawable.ic_favori), "Ajouter ${s.nom} aux favoris") }
+                        IconButton(onClick = { ecouter(s) }) { Icon(Icons.Filled.PlayArrow, "Ecouter ${s.nom} sur le lapin") }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun AjoutStation(fermer: () -> Unit, ajouter: (Station) -> Unit) {
+    var nom by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = fermer,
+        title = { Text("Ajouter un flux") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(nom, { nom = it }, label = { Text("Nom") }, singleLine = true)
+                OutlinedTextField(url, { url = it }, label = { Text("Adresse (https://…)") }, singleLine = true)
+            }
         },
         confirmButton = {
-            TextButton(onClick = { ajouter(Station(nom.trim(), url = url.trim())) }, enabled = nom.isNotBlank() && url.startsWith("http")) { Text("Ajouter le flux") }
+            TextButton(onClick = { ajouter(Station(nom.trim(), url = url.trim())) }, enabled = nom.isNotBlank() && url.trim().startsWith("https://")) { Text("Ajouter") }
         },
         dismissButton = { TextButton(onClick = fermer) { Text("Annuler") } }
     )
@@ -308,26 +373,130 @@ fun EcranCorps(p: Pilote) = Page {
             Button(onClick = { bouger(g.roundToInt(), d.roundToInt()) }, enabled = okG || okD) { Text("Envoyer") }
             FilledTonalButton(onClick = { bouger(0, 0) }, enabled = okG || okD) { Text("Dressées") }
             FilledTonalButton(onClick = { bouger(10, 10) }, enabled = okG || okD) { Text("Couchées") }
-            FilledTonalButton(onClick = { p.lancer { Terrier.taichi() } }, enabled = okG && okD) { Text("Tai-chi") }
         }
         panne()?.let { Alerte(it) }
     }
-    var couleur by rememberSaveable { mutableStateOf(0xFF7B3FE4) }
-    var niveau by rememberSaveable { mutableFloatStateOf(40f) }
-    Carte("Lumières") {
-        Palette(couleur) { couleur = it }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { p.lancer { Terrier.lumieres(hex(couleur)) } }) { Text("Allumer") }
-            FilledTonalButton(onClick = { p.lancer { Terrier.eteindreVentre() } }) { Text("Eteindre") }
-        }
-        Text("Veilleuse : ${niveau.roundToInt()} %")
-        Slider(niveau, { niveau = it }, valueRange = 5f..100f)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { p.lancer { Terrier.veilleuse(true, hex(couleur), niveau.roundToInt()) } }) { Text("Allumer la veilleuse") }
-            OutlinedButton(onClick = { p.lancer { Terrier.veilleuse(false, "", 0) } }) { Text("L'éteindre") }
+    Danses(p)
+    Lumieres(p)
+    Respiration(p)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Danses(p: Pilote) = Carte("Danses") {
+    var danses by remember { mutableStateOf<List<Danse>?>(null) }
+    val okG = Stockage.oreilleGauche == EtatOreille.OK
+    val okD = Stockage.oreilleDroite == EtatOreille.OK
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { p.lancer { Terrier.taichi() } }, enabled = okG && okD) { Text("Tai-chi") }
+        OutlinedButton(onClick = { p.lancer { Terrier.arreterTaichi() } }) { Text("Arrêter") }
+    }
+    val l = danses
+    if (l != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        l.forEach { d ->
+            val bloquee = (!okG && "left" in d.oreilles) || (!okD && "right" in d.oreilles)
+            FilledTonalButton(onClick = { p.lancer { Terrier.danser(d) } }, enabled = !bloquee) { Text(d.nom) }
         }
     }
+    if (l != null && l.isEmpty()) Text("Aucune chorégraphie enregistrée sur la page du lapin.", style = MaterialTheme.typography.bodySmall)
+    TextButton(onClick = {
+        p.faire {
+            val (r, d) = Terrier.danses()
+            if (r.ok) danses = d else p.messages.showSnackbar(r.erreur)
+        }
+    }) { Text(if (l == null) "Charger mes chorégraphies" else "Recharger") }
 }
+
+/** Les cinq lumieres, nommees comme dans l'API, a leur place sur le lapin (en fraction du dessin). */
+private val LAMPES = listOf(
+    Lampe("top", "Nez", .5f, .47f), Lampe("left", "Gauche", .27f, .68f), Lampe("middle", "Milieu", .5f, .68f),
+    Lampe("right", "Droite", .73f, .68f), Lampe("bottom", "Bas", .5f, .88f)
+)
+
+private class Lampe(val cle: String, val nom: String, val x: Float, val y: Float)
+
+private const val ETEINTE = 0xFF000000
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Lumieres(p: Pilote) = Carte("Lumières") {
+    var choix by rememberSaveable { mutableStateOf("top") }
+    val teintes = remember { mutableStateMapOf<String, Long>().apply { LAMPES.forEach { put(it.cle, 0xFF7B3FE4) } } }
+    Text("Touche une lumière sur le lapin, puis sa couleur.", style = MaterialTheme.typography.bodyMedium)
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        val l = minOf(maxWidth, 260.dp)
+        val h = l * 1.25f
+        Box(Modifier.size(l, h)) {
+            val trait = MaterialTheme.colorScheme.outline
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val k = size.height
+                val bord = Stroke(3.dp.toPx())
+                fun forme(pa: Path) { drawPath(pa, Color(0xFFFDFCFF)); drawPath(pa, trait, style = bord) }
+                for (cx in listOf(.36f, .64f)) forme(Path().apply { addOval(ComposeRect(w * (cx - .085f), k * .01f, w * (cx + .085f), k * .42f)) })
+                forme(Path().apply {
+                    moveTo(w * .5f, k * .28f)
+                    cubicTo(w * .82f, k * .28f, w * .84f, k * .55f, w * .97f, k * .93f)
+                    quadraticTo(w * .5f, k * 1.04f, w * .03f, k * .93f)
+                    cubicTo(w * .16f, k * .55f, w * .18f, k * .28f, w * .5f, k * .28f)
+                })
+                for (cx in listOf(.39f, .61f)) drawCircle(Color(0xFF2F8FE8), w * .035f, Offset(w * cx, k * .39f))
+            }
+            LAMPES.forEach { a ->
+                val t = teintes[a.cle] ?: ETEINTE
+                Box(
+                    Modifier.offset(l * a.x - 24.dp, h * a.y - 24.dp).size(48.dp).clip(CircleShape)
+                        .clickable { choix = a.cle }.semantics { contentDescription = "Lumière ${a.nom}"; selected = choix == a.cle },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.size(if (choix == a.cle) 46.dp else 34.dp).clip(CircleShape).background(if (choix == a.cle) MaterialTheme.colorScheme.primary else trait))
+                    Box(Modifier.size(if (choix == a.cle) 36.dp else 30.dp).clip(CircleShape).background(if (t == ETEINTE) Color(0xFF3A3A44) else Color(t)))
+                }
+            }
+        }
+    }
+    Text("Lumière choisie : " + LAMPES.first { it.cle == choix }.nom, fontWeight = FontWeight.Bold)
+    val actuelle = teintes[choix] ?: ETEINTE
+    Palette(actuelle) { teintes[choix] = it }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { p.lancer { Terrier.lumieres(teintes.mapValues { hex(it.value) }) } }) { Text("Envoyer au lapin") }
+        FilledTonalButton(onClick = { teintes[choix] = ETEINTE }) { Text("Eteindre celle-ci") }
+        FilledTonalButton(onClick = { LAMPES.forEach { teintes[it.cle] = actuelle } }) { Text("Même couleur partout") }
+        OutlinedButton(onClick = { p.lancer { Terrier.eteindreVentre() } }) { Text("Tout éteindre") }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Respiration(p: Pilote) = Carte("Au repos") {
+    var niveau by rememberSaveable { mutableFloatStateOf(40f) }
+    var teinte by rememberSaveable { mutableStateOf(0xFFFF7F00) }
+    var couleurs by remember { mutableStateOf<List<String>?>(null) }
+    Text("Respiration : la couleur du lapin quand il ne fait rien.")
+    couleurs?.let { l ->
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            l.forEach { n -> FilledTonalButton(onClick = { p.lancer { Terrier.respiration(n) } }) { Text(COULEURS_FR[n] ?: n) } }
+        }
+    }
+    TextButton(onClick = {
+        p.faire {
+            val (r, l) = Terrier.couleursRespiration()
+            if (r.ok && l.isNotEmpty()) couleurs = l else p.messages.showSnackbar(if (r.ok) "Le Terrier ne donne pas ces couleurs" else r.erreur)
+        }
+    }) { Text(if (couleurs == null) "Voir les couleurs possibles" else "Recharger") }
+    Text("Veilleuse : ${niveau.roundToInt()} %")
+    Slider(niveau, { niveau = it }, valueRange = 5f..100f)
+    Palette(teinte) { teinte = it }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = { p.lancer { Terrier.veilleuse(true, hex(teinte), niveau.roundToInt()) } }) { Text("Allumer la veilleuse") }
+        OutlinedButton(onClick = { p.lancer { Terrier.veilleuse(false, "", 0) } }) { Text("L'éteindre") }
+    }
+}
+
+private val COULEURS_FR = mapOf(
+    "blue" to "Bleu", "green" to "Vert", "cyan" to "Cyan", "red" to "Rouge", "violet" to "Violet", "purple" to "Violet", "yellow" to "Jaune",
+    "white" to "Blanc", "orange" to "Orange", "pink" to "Rose", "off" to "Aucune", "none" to "Aucune"
+)
 
 // ------------------------------------------------------------------ Lapin, reglages, journal
 

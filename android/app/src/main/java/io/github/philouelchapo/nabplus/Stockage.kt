@@ -107,6 +107,11 @@ object Stockage {
         get() = p.getString("derniere", "").orEmpty()
         set(v) = p.edit().putString("derniere", v).apply()
 
+    /** Liste des radios du Terrier, gardee pour l'avoir sans attendre. */
+    var toutesRadios: List<Station>
+        get() = lireStations(p.getString("radios", "[]").orEmpty())
+        set(v) = p.edit().putString("radios", JSONArray().apply { v.forEach { put(JSONObject().put("key", it.cle).put("name", it.nom)) } }.toString()).apply()
+
     var favoris: List<Station>
         get() {
             val s = p.getString("favoris", null) ?: return classer(listOf(

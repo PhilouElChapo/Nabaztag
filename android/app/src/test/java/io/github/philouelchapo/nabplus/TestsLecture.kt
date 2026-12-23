@@ -27,6 +27,14 @@ class TestsLecture {
         assertTrue(decouper("   ").isEmpty())
     }
 
+    @Test fun dansesEtRespiration() {
+        val a = lireDanses("""{"choreographies":[{"name":"Vague","steps":[{"at":0,"led":"top"},{"at":2,"ear":"left","position":3}]},{"name":"Arc","steps":[]}]}""")
+        assertEquals(listOf(Danse("Arc", emptySet()), Danse("Vague", setOf("left"))), a)
+        assertEquals(setOf("right"), lireDanses("""{"choreographies":{"X":[{"ear":"right"}]}}""").single().oreilles)
+        assertTrue(lireDanses("""{"choreographies":[]}""").isEmpty())
+        assertEquals(listOf("violet", "blue"), lireRespirations("""{"breath":["violet","blue"]}"""))
+    }
+
     @Test fun reponsesDuTerrier() {
         val l = lireLapins("""[{"name":"Phil","mac":"0019db01e6dd","online":true}]""")
         assertEquals(Lapin("0019db01e6dd", "Phil", true), l.single())
