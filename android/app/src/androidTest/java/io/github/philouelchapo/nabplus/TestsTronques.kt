@@ -175,13 +175,13 @@ class TestsTronques {
     @Test fun rienDeCoupe() {
         Stockage.ouvrir(instr.targetContext)
         val stations = List(30) { Station("Une station de radio au nom plutôt long $it", "s$it") }
+        Stockage.toutesRadios = stations          // la liste est mesuree dans sa page, comme dans l'appli
         val rien: (Apparence) -> Unit = {}
         val ecrans = listOf<Pair<String, @Composable () -> Unit>>(
             "Accueil, éveillé, mise à jour" to { Avec(EtatLapin(true, false, 100), true) { EcranAccueil(it) } },
             "Accueil, endormi" to { Avec(EtatLapin(true, true, 5)) { EcranAccueil(it) } },
             "Accueil, erreur" to { Avec(EtatLapin(false, false, null, "Jeton refusé : il faut un jeton avec droit d'écriture")) { EcranAccueil(it) } },
             "Radio" to { Avec(EtatLapin(true, false, 75)) { EcranRadio(it) } },
-            "Toutes les radios" to { Stockage.toutesRadios = stations; Avec(null) { ToutesLesRadios(it, emptyList(), {}) {} } },
             "Ajouter un flux" to { AjoutStation({}) {} },
             "Corps" to { Avec(null) { EcranCorps(it) } },
             "Lapin" to { Avec(null, true) { EcranLapin(it, Apparence.AUTO, rien) } },

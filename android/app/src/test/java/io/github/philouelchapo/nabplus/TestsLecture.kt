@@ -28,10 +28,16 @@ class TestsLecture {
     }
 
     @Test fun dansesEtRespiration() {
-        val a = lireDanses("""{"choreographies":[{"name":"Vague","steps":[{"at":0,"led":"top"},{"at":2,"ear":"left","position":3}]},{"name":"Arc","steps":[]}]}""")
-        assertEquals(listOf(Danse("Arc", emptySet()), Danse("Vague", setOf("left"))), a)
-        assertEquals(setOf("right"), lireDanses("""{"choreographies":{"X":[{"ear":"right"}]}}""").single().oreilles)
-        assertTrue(lireDanses("""{"choreographies":[]}""").isEmpty())
+        val a = lireDanses("""{"choreographies":["Vague",{"name":"Arc"}],"steps":{"Vague":[{"at":2,"ear":"left","position":3}]}}""")
+        assertEquals(listOf("Arc", "Vague"), a.map { it.nom })
+        assertEquals(null, a[0].pas)
+        assertTrue("left" in a[1].pas!!)
+        assertTrue(lireDanses("""{"choreographies":[],"steps":{}}""").isEmpty())
+        for (d in DANSES) {
+            val pas = org.json.JSONArray(sansOreilles(d.pas!!, setOf("left", "right")))
+            assertTrue(d.nom, pas.length() in 1..200)
+            assertTrue(d.nom, (0 until pas.length()).none { pas.getJSONObject(it).has("ear") })
+        }
         assertEquals(listOf("violet", "blue"), lireRespirations("""{"breath":["violet","blue"]}"""))
     }
 

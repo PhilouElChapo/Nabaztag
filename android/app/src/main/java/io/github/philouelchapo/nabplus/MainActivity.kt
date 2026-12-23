@@ -140,7 +140,7 @@ internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) 
                         selected = onglet == i, onClick = { onglet = i },
                         icon = {
                             if (icone != null) Icon(icone, null)
-                            else Icon(painterResource(R.drawable.ic_lapin_blanc), null, Modifier.size(28.dp), tint = Color.Unspecified)
+                            else Icon(painterResource(R.drawable.ic_lapin_blanc), null, Modifier.size(24.dp), tint = Color.Unspecified)
                         }, label = { Text(nom, maxLines = 1, softWrap = false) }
                     )
                 }

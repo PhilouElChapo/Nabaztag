@@ -392,12 +392,12 @@ private fun Danses(p: Pilote) = Carte("Danses") {
         OutlinedButton(onClick = { p.lancer { Terrier.arreterTaichi() } }) { Text("Arrêter") }
     }
     val l = danses
-    if (l != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        l.forEach { d ->
-            val bloquee = (!okG && "left" in d.oreilles) || (!okD && "right" in d.oreilles)
-            FilledTonalButton(onClick = { p.lancer { Terrier.danser(d) } }, enabled = !bloquee) { Text(d.nom) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (DANSES + l.orEmpty()).forEach { d ->
+            FilledTonalButton(onClick = { p.lancer { Terrier.danser(d) } }, enabled = (okG && okD) || d.pas != null) { Text(d.nom) }
         }
     }
+    if (!okG || !okD) Text("Les danses se jouent sans l'oreille en panne ; le tai-chi reste bloqué.", style = MaterialTheme.typography.bodySmall)
     if (l != null && l.isEmpty()) Text("Aucune chorégraphie enregistrée sur la page du lapin.", style = MaterialTheme.typography.bodySmall)
     TextButton(onClick = {
         p.faire {
