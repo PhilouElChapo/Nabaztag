@@ -88,6 +88,19 @@ object Stockage {
 
     fun garderModeleIa(i: Ia, v: String) = p.edit().putString("modele_${i.name}", v.trim()).apply()
 
+    var signal: Signal
+        get() = Signal.entries.firstOrNull { it.name == p.getString("signal", "") } ?: Signal.VOIX
+        set(v) = p.edit().putString("signal", v.name).apply()
+
+    var secondesEcoute: Int
+        get() = p.getInt("ecoute", 8)
+        set(v) = p.edit().putInt("ecoute", v).apply()
+
+    /** Tiree au hasard a la premiere lecture ; sans elle, aucune autre appli ne peut faire ecouter le lapin. */
+    val clefTasker: String
+        get() = p.getString("clef_tasker", null) ?: java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+            .also { p.edit().putString("clef_tasker", it).apply() }
+
     var prenom: String
         get() = p.getString("prenom", "").orEmpty()
         set(v) = p.edit().putString("prenom", v.trim()).apply()

@@ -43,6 +43,13 @@ class TestsLecture {
         assertEquals("Cannes", lireLieux("""{"results":[{"name":"Cannes","latitude":43.55,"longitude":7.01,"admin2":"Alpes-Maritimes","country":"France"}]}""").single().nom)
     }
 
+    @Test fun conversation() {
+        val r = Reponse(200, """{"answer":"","heard":"Comment vas-tu ?","ok":true,"reason":"no model configured"}""")
+        assertEquals("Entendu : Comment vas-tu ?", lireEcoute(r))
+        val c = consigneReponse("Comment vas-tu ?", "Léa", "jeudi", Meteo("pluie", 5, 9, 80, ""), "Cannes", 20)
+        for (x in listOf("Comment vas-tu ?", "Léa", "Cannes", "20 mots")) assertTrue(x, x in c)
+    }
+
     @Test fun gestesDeLaTete() {
         val g = lireGestes("""{"button_actions":{"click":{"type":"radio","station":"rtl2"},"long_click":{"type":"webhook","url":"https://exemple.fr"}},"gestures":["click"]}""")
         assertEquals(Geste("radio", "rtl2"), g["click"])

@@ -2,7 +2,8 @@
 
 ## 0.1.5
 
-- Parler au lapin, sur l'accueil : il t'écoute, et l'appli montre ce qu'il a entendu et répondu.
+- Parler au lapin, sur l'accueil : il dit « Je t'écoute » (ou s'allume en bleu), écoute, puis te répond avec Claude ou Gemini.
+- La même conversation peut être lancée par Tasker, par exemple depuis un appui long sur la tête.
 - Boutons de la tête : choisis ce que fait chaque appui, par exemple « M'écouter et répondre ».
 - Interrupteur pour que l'IA réglée sur le Terrier réponde quand tu parles au lapin.
 

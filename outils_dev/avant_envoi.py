@@ -20,7 +20,7 @@ KT = sorted(glob.glob(MAIN + "/java/**/*.kt", recursive=True))
 
 # Sécurité : toute permission ajoutée doit l'être ici aussi, avec sa raison
 PERMISSIONS = {
-    MAIN + "/AndroidManifest.xml": {"INTERNET"},                                       # parler au Terrier
+    MAIN + "/AndroidManifest.xml": {"INTERNET", "ACCESS_NETWORK_STATE"},                # parler au Terrier ; écoute en fond seulement avec du réseau
     "android/app/src/github/AndroidManifest.xml": {"REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION"},  # mise à jour
 }
 # Appli distribuée : rien de l'auteur dans l'interface. Les lignes du dépôt GitHub sont exclues.
@@ -58,7 +58,8 @@ def regles():
     m = lire(MAIN + "/AndroidManifest.xml")
     if 'allowBackup="false"' not in m:
         f.append("les sauvegardes Android emporteraient le jeton (allowBackup)")
-    if m.count('android:exported="true"') != 1:
+    # MainActivity (icone de l'appli) et Declencheur (Tasker, protege par une clef tiree au hasard)
+    if m.count('android:exported="true"') != 2:
         f.append("un composant de plus est ouvert aux autres applis : à justifier ici")
     for p in KT:
         t = lire(p)

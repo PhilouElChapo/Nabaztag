@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"
@@ -22,6 +23,15 @@
         </activity>
 
         <receiver android:name=".ArretRadio" android:exported="false" />
+        <receiver android:name=".Declencheur" android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.philouelchapo.nabplus.ECOUTER" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".EcouteEnFond"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".SuiviInstallation" android:exported="false" />
     </application>
 </manifest>

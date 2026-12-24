@@ -16,6 +16,7 @@ data class Reponse(val code: Int, val corps: String) {
         get() = when (code) {
             0 -> "Pas de réponse : vérifie Internet"
             401, 403 -> "Jeton refusé : il faut un jeton avec droit d'écriture"
+            409 -> "Le lapin dort : réveille-le d'abord"
             404 -> "Lapin inconnu sur ce compte"
             429 -> "Trop de demandes, réessaie dans un instant"
             503 -> "Lapin hors ligne"
@@ -95,6 +96,16 @@ object Terrier {
             }
         }
         return r
+    }
+
+    /** Attend que le lapin ait fini de parler, douze secondes au plus. */
+    suspend fun attendreSilence() {
+        delay(1500)
+        repeat(10) {
+            val r = appel("GET", lapin("/state"), attente = 5_000)
+            if (!r.ok || chercher(r.corps, "resource") == "idle") return
+            delay(1000)
+        }
     }
 
     suspend fun maintenant(quoi: String, nom: String) = commande(nom, "/now", JSONObject().put("what", quoi))

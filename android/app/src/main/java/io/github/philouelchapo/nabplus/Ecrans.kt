@@ -259,17 +259,22 @@ internal fun FenetreMaj(p: Pilote, v: NouvelleVersion, telecharger: () -> Unit) 
 @Composable
 private fun ParlerAuLapin(p: Pilote) = Carte("Parler au lapin") {
     var reponse by rememberSaveable { mutableStateOf("") }
-    var secondes by rememberSaveable { mutableIntStateOf(8) }
-    Text("Touche « Ecoute-moi », attends le signal du lapin, puis parle près de lui.", style = MaterialTheme.typography.bodyMedium)
+    var secondes by remember { mutableIntStateOf(Stockage.secondesEcoute) }
+    var signal by remember { mutableStateOf(Stockage.signal) }
+    Text("Touche « Ecoute-moi », attends le signal, puis parle près du lapin. ${Stockage.ia.texte} répond avec ta clef.", style = MaterialTheme.typography.bodyMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(5, 8, 12).forEach { s -> FilterChip(secondes == s, { secondes = s }, { Text("$s s") }) }
+        listOf(5, 8, 12).forEach { s -> FilterChip(secondes == s, { secondes = s; Stockage.secondesEcoute = s }, { Text("$s s") }) }
+    }
+    Text("Avant d'écouter")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Signal.entries.forEach { s -> FilterChip(signal == s, { signal = s; Stockage.signal = s }, { Text(s.texte) }) }
     }
     Button(enabled = !p.occupe, onClick = {
         reponse = ""
         p.faire {
             if (!p.pret) { reponse = "Saisis d'abord ton jeton dans l'onglet Lapin"; return@faire }
             p.occupe = true
-            try { reponse = lireEcoute(Terrier.ecouter(secondes)) } finally { p.occupe = false }
+            try { reponse = Conversation.tour() } finally { p.occupe = false }
             p.journal = Stockage.journal()
         }
     }) {
@@ -723,6 +728,23 @@ internal fun ChoixGeste(titre: String, actuel: Geste?, radios: List<Station>, fe
     dismissButton = { TextButton(onClick = fermer) { Text("Annuler") } }
 )
 
+/** Ce qu'il faut coller dans l'action « Envoyer une intention » de Tasker. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppelTasker(p: Pilote) = Carte("Appel depuis Tasker") {
+    val c = LocalContext.current
+    Text("Pour que l'appui long sur la tête, reçu par AutoRemote, lance la conversation. Dans Tasker : Système, puis Envoyer une intention, cible Broadcast Receiver.", style = MaterialTheme.typography.bodyMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Action" to Declencheur.ACTION, "Extra" to "clef:" + Stockage.clefTasker, "Package" to c.packageName, "Class" to Declencheur::class.java.name).forEach { (n, v) ->
+            OutlinedButton(onClick = {
+                c.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(n, v))
+                p.faire { p.messages.showSnackbar("$n copié") }
+            }) { Text("Copier $n") }
+        }
+    }
+    Text("Colle chaque valeur dans le champ du même nom. L'extra contient une clef propre à ton téléphone : ne la partage pas.", style = MaterialTheme.typography.bodySmall)
+}
+
 /** Pour les curieux : n'importe quelle commande de l'API du Terrier. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -812,6 +834,7 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
     }
 
     BoutonsTete(p)
+    AppelTasker(p)
 
     if (!BuildConfig.PLAY_STORE) {
         Carte("Mises à jour") {
