@@ -18,8 +18,12 @@ jobs:
           def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:1500])
           l=a("GET","/rabbits")[1]; l=l if isinstance(l,list) else l["rabbits"]; r="/rabbits/"+l[0]["mac"]
           c=a("GET",r)[1].get("config",{})
-          dire("ecoute",{k:c.get(k) for k in ("stt_provider","stt_model","stt_language","mic_privacy")}); dire("clef presente",bool(c.get("stt_key")))
-          dire("noms",[k for k in sorted(c) if not k.startswith(("alerts","bc_","clock","compliment","air_"))])
-          s,b=a("GET",r+"/button"); dire("gestes",[s,{g:[v.get("type"),sorted(v)] for g,v in b.get("button_actions",{}).items()},b.get("gestures")])
-          x=a("POST",r+"/button",{"gesture":"double_long_click","type":"zzz"}); dire("types refus",[x[0],x[1] if x[0]!=200 else "ACCEPTE"])
+          dire("ia",{k:c.get(k) for k in ("llm_enabled","llm_provider","llm_model","llm_actions","joke_ai","horo_ai")}); dire("clef ia",bool(c.get("llm_key"))); dire("personnalite reglee",bool(c.get("personality")))
+          g=r+"/button"; n="double_long_click"
+          if n in a("GET",g)[1].get("button_actions",{}): dire("geste occupe",n); raise SystemExit
+          def types(): return {k:sorted(v) for k,v in a("GET",g)[1].get("button_actions",{}).items()}
+          for t in ("listen","weather","joke","story","agenda","briefing","home_summary","ephemeris","transport","echo","pomodoro","minuteur"):
+              x=a("POST",g,{"gesture":n,"type":t}); dire("pose "+t,[x[0],x[1] if x[0]!=200 else x[1].get("button_actions",{}).get(n,sorted(x[1]))])
+          x=a("POST",g,{"gesture":n,"type":"say","text":"bonjour"}); dire("pose say",[x[0],x[1] if x[0]!=200 else x[1].get("button_actions",{}).get(n)])
+          dire("efface",a("DELETE",g+"/"+n)[0]); dire("restent",types())
           PY
