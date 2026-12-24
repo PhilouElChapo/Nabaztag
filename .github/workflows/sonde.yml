@@ -4,26 +4,23 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
-      - env: { J: "${{ secrets.TOKEN_NABAZTAG }}" }
+      - env: { J: "${{ secrets.TELLDUS_TOKEN }}", T: "${{ secrets.API_Tuya }}" }
         run: |
           python3 - <<'PY'
           import json,os,urllib.request,urllib.error
-          B="https://terrier.cyberloutre.fr/api"
-          def a(m,c,b=None):
-              q=urllib.request.Request(B+c,None if b is None else json.dumps(b).encode(),{"Authorization":"Bearer "+os.environ["J"].strip(),"Content-Type":"application/json"},method=m)
+          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:900])
+          def a(u,j):
+              q=urllib.request.Request(u,headers={"Authorization":"Bearer "+j,"User-Agent":"NabaztagPlus"})
               try:
                   with urllib.request.urlopen(q,timeout=30) as r: return r.status,json.load(r)
-              except urllib.error.HTTPError as e: return e.code,e.read().decode()[:900]
+              except urllib.error.HTTPError as e: return e.code,"refus"
               except Exception as e: return 0,type(e).__name__
-          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:1500])
-          l=a("GET","/rabbits")[1]; l=l if isinstance(l,list) else l["rabbits"]; r="/rabbits/"+l[0]["mac"]
-          c=a("GET",r)[1].get("config",{})
-          dire("ia",{k:c.get(k) for k in ("llm_enabled","llm_provider","llm_model","llm_actions","joke_ai","horo_ai")}); dire("clef ia",bool(c.get("llm_key"))); dire("personnalite reglee",bool(c.get("personality")))
-          g=r+"/button"; n="double_long_click"
-          if n in a("GET",g)[1].get("button_actions",{}): dire("geste occupe",n); raise SystemExit
-          def types(): return {k:sorted(v) for k,v in a("GET",g)[1].get("button_actions",{}).items()}
-          for t in ("listen","weather","joke","story","agenda","briefing","home_summary","ephemeris","transport","echo","pomodoro","minuteur"):
-              x=a("POST",g,{"gesture":n,"type":t}); dire("pose "+t,[x[0],x[1] if x[0]!=200 else x[1].get("button_actions",{}).get(n,sorted(x[1]))])
-          x=a("POST",g,{"gesture":n,"type":"say","text":"bonjour"}); dire("pose say",[x[0],x[1] if x[0]!=200 else x[1].get("button_actions",{}).get(n)])
-          dire("efface",a("DELETE",g+"/"+n)[0]); dire("restent",types())
+          j=os.environ["J"].strip(); t=os.environ["T"].strip()
+          dire("secrets",{"telldus":bool(j),"tuya":bool(t)})
+          if j:
+              B="https://pa-api.telldus.com/oauth2/"
+              s,o=a(B+"devices/list?supportedMethods=1023",j); dire("liste",s)
+              if isinstance(o,dict):
+                  l=o.get("device",[]); dire("appareils",{"nombre":len(l),"champs":sorted(l[0]) if l else [],"avec salon":sum("salon" in str(x.get("name","")).lower() for x in l),"types":sorted({str(x.get("type")) for x in l}),"methodes":sorted({str(x.get("methods")) for x in l}),"id":type(l[0].get("id")).__name__ if l else ""})
+              dire("info sans id",a(B+"device/info",j)[0]); dire("turnOn sans id",a(B+"device/turnOn",j))
           PY
