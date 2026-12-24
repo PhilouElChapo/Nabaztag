@@ -50,7 +50,7 @@ class TestsLecture {
         for (x in listOf("Comment vas-tu ?", "Léa", "Cannes", "20 mots")) assertTrue(x, x in c)
     }
 
-    private val fil = """{"success":true,"result":{"model":"{\\"services\\":[{\\"properties\\":[{\\"code\\":\\"switch\\",\\"accessMode\\":\\"rw\\",\\"typeSpec\\":{\\"type\\":\\"bool\\"}},{\\"code\\":\\"mode\\",\\"accessMode\\":\\"rw\\",\\"typeSpec\\":{\\"type\\":\\"enum\\",\\"range\\":[\\"hot\\",\\"eco\\",\\"cold\\",\\"comfortable1\\"]}},{\\"code\\":\\"temp_set\\",\\"accessMode\\":\\"rw\\",\\"typeSpec\\":{\\"type\\":\\"value\\",\\"min\\":0,\\"max\\":40,\\"scale\\":0}}]}]}"}}"""
+    private val fil = """{"success":true,"result":{"model":"{\"services\":[{\"properties\":[{\"code\":\"switch\",\"accessMode\":\"rw\",\"typeSpec\":{\"type\":\"bool\"}},{\"code\":\"mode\",\"accessMode\":\"rw\",\"typeSpec\":{\"type\":\"enum\",\"range\":[\"hot\",\"eco\",\"cold\",\"comfortable1\"]}},{\"code\":\"temp_set\",\"accessMode\":\"rw\",\"typeSpec\":{\"type\":\"value\",\"min\":0,\"max\":40,\"scale\":0}}]}]}"}}"""
 
     @Test fun fichesTuya() {
         val r = lireTuya("abc", "Radiateur Salon", fil).single()
@@ -61,11 +61,11 @@ class TestsLecture {
         assertEquals(null, proprietes(r, Ordre.MODE, -1, "inconnu"))
         assertEquals(null, proprietes(r, Ordre.TEMPERATURE, 60, ""))
         assertTrue("température masquée tant qu'elle n'est pas activée", Ordre.TEMPERATURE !in r.ordresVoix)
-        val c = """{"result":{"model":"{\\"services\\":[{\\"properties\\":[{\\"code\\":\\"temp_current\\",\\"accessMode\\":\\"ro\\",\\"typeSpec\\":{\\"type\\":\\"value\\",\\"scale\\":1}},{\\"code\\":\\"battery_state\\",\\"accessMode\\":\\"ro\\",\\"typeSpec\\":{\\"type\\":\\"enum\\"}}]}]}"}}"""
+        val c = """{"result":{"model":"{\"services\":[{\"properties\":[{\"code\":\"temp_current\",\"accessMode\":\"ro\",\"typeSpec\":{\"type\":\"value\",\"scale\":1}},{\"code\":\"battery_state\",\"accessMode\":\"ro\",\"typeSpec\":{\"type\":\"enum\"}}]}]}"}}"""
         val k = lireTuya("d", "Bureau", c).single()
         assertTrue(k.capteur)
         assertEquals(mapOf("Température" to "8,5 °C", "Pile" to "bonne"), lireMesures(k, org.json.JSONObject("""{"temp_current":85,"battery_state":"high"}""")))
-        assertTrue(lireTuya("e", "Infrarouge", """{"result":{"model":"{\\"services\\":[{\\"properties\\":[{\\"code\\":\\"ir_send\\",\\"accessMode\\":\\"rw\\",\\"typeSpec\\":{\\"type\\":\\"string\\"}}]}]}"}}""").isEmpty())
+        assertTrue(lireTuya("e", "Infrarouge", """{"result":{"model":"{\"services\":[{\"properties\":[{\"code\":\"ir_send\",\"accessMode\":\"rw\",\"typeSpec\":{\"type\":\"string\"}}]}]}"}}""").isEmpty())
         assertEquals(null, erreurTuya("""{"success":true,"result":{}}"""))
         assertEquals("Clef Tuya refusée ou expirée", erreurTuya("""{"success":false,"code":1010,"msg":"token invalid"}"""))
     }
