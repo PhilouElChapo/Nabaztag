@@ -119,7 +119,7 @@ class TestsLecture {
         assertTrue(lirePlan("""{"dire":"Laquelle ?","attend":true,"actions":[]}""", c).attend)
         assertTrue("une question sans « attend » compte quand même", lirePlan("""{"dire":"Laquelle ?","actions":[]}""", c).attend)
         assertTrue(!lirePlan("""{"dire":"Tu sais quoi ? Bonne nuit.","attend":false,"actions":[]}""", c).attend)
-        assertTrue("plusRecente : 0.2.0 après 0.1.9", MiseAJour.plusRecente("0.2.0", "0.1.9"))
+        assertTrue("plusRecente : 0.2.0 après 0.1.9", plusRecente("0.2.0", "0.1.9"))
         val t = consigneReponse("celle de gauche", "", "vendredi", null, "", 20, listOf("allume la chambre" to "Laquelle ?"))
         assertTrue(t, "allume la chambre" in t && "Laquelle ?" in t && t.indexOf("Laquelle") < t.indexOf("celle de gauche"))
     }
