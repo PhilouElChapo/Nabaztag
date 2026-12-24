@@ -269,18 +269,21 @@ private fun ParlerAuLapin(p: Pilote) = Carte("Parler au lapin") {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Signal.entries.forEach { s -> FilterChip(signal == s, { signal = s; Stockage.signal = s }, { Text(s.texte) }) }
     }
-    Button(enabled = !p.occupe, onClick = {
+    val c = LocalContext.current
+    var ecrit by rememberSaveable { mutableStateOf("") }
+    fun demander(action: suspend () -> String) = p.faire {
         reponse = ""
-        p.faire {
-            if (!p.pret) { reponse = "Saisis d'abord ton jeton dans l'onglet Lapin"; return@faire }
-            p.occupe = true
-            try { reponse = Conversation.tour() } finally { p.occupe = false }
-            p.journal = Stockage.journal()
-        }
-    }) {
+        if (!p.pret) { reponse = "Saisis d'abord ton jeton dans l'onglet Lapin"; return@faire }
+        p.occupe = true
+        try { reponse = action() } finally { p.occupe = false }
+        p.journal = Stockage.journal()
+    }
+    Button(enabled = !p.occupe, onClick = { demander { Conversation.tour(c) } }) {
         Icon(painterResource(R.drawable.ic_micro), null, Modifier.size(20.dp))
         Text("Ecoute-moi", Modifier.padding(start = 8.dp))
     }
+    OutlinedTextField(ecrit, { ecrit = it }, Modifier.fillMaxWidth(), label = { Text("Ou écris ta demande") })
+    FilledTonalButton(enabled = !p.occupe && ecrit.isNotBlank(), onClick = { demander { Conversation.repondre(c, ecrit.trim()) } }) { Text("Envoyer") }
     if (reponse.isNotEmpty()) SelectionContainer { Text(reponse, fontWeight = FontWeight.Bold) }
 }
 
@@ -615,6 +618,67 @@ private fun ReglagesIa(p: Pilote) = Carte("Intelligence artificielle") {
     }
 }
 
+/** Appareils Telldus : on choisit un par un ceux que la voix peut commander. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Maison(p: Pilote) = Carte("Maison (Telldus)") {
+    var jeton by remember { mutableStateOf("") }
+    var voir by remember { mutableStateOf(false) }
+    var garde by remember { mutableStateOf(Stockage.jetonTelldus.isNotEmpty()) }
+    var appareils by remember { mutableStateOf(Stockage.appareils) }
+    OutlinedTextField(
+        jeton, { jeton = it }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(if (garde) "Jeton enregistré" else "Jeton Telldus") },
+        visualTransformation = if (voir) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { voir = !voir }) {
+                Icon(painterResource(if (voir) R.drawable.oeil_barre else R.drawable.oeil), if (voir) "Masquer le jeton Telldus" else "Voir le jeton Telldus")
+            }
+        }
+    )
+    Text("A créer sur live.telldus.com : Profil, puis API tokens. Il reste chiffré sur ce téléphone.", style = MaterialTheme.typography.bodySmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(enabled = (jeton.isNotBlank() || garde) && !p.occupe, onClick = {
+            if (jeton.isNotBlank()) Stockage.jetonTelldus = jeton
+            jeton = ""; garde = true; voir = false
+            p.faire {
+                p.occupe = true
+                val r = try { Telldus.lister() } finally { p.occupe = false }
+                if (r.ok) appareils = Stockage.appareils
+                p.messages.showSnackbar(if (r.ok) "${appareils.size} appareils trouvés" else r.corps)
+            }
+        }) { Text("Lire mes appareils") }
+        if (garde) TextButton(onClick = { Stockage.jetonTelldus = ""; Stockage.appareils = emptyList(); garde = false; appareils = emptyList() }) { Text("Oublier") }
+    }
+    if (appareils.isNotEmpty()) {
+        Text("Active ceux que la voix peut commander. Le lapin ne reconnaît pas qui parle : laisse désactivés un portail, une porte ou une alarme.", style = MaterialTheme.typography.bodyMedium)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+            items(appareils) { a ->
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(a.nom, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Switch(a.voix, { v ->
+                            appareils = appareils.map { if (it.id == a.id) it.copy(voix = v) else it }
+                            Stockage.appareils = appareils
+                        }, Modifier.padding(start = 8.dp).semantics { contentDescription = "Voix pour ${a.nom}" })
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        a.ordres.filter { it != Ordre.VARIER }.forEach { o ->
+                            TextButton(enabled = !p.occupe, onClick = {
+                                p.faire {
+                                    val r = Telldus.commander(a, o)
+                                    p.journal = Stockage.journal()
+                                    p.messages.showSnackbar(if (r.ok) "Envoyé : ${o.texte}, ${a.nom}" else r.corps)
+                                }
+                            }) { Text(o.texte) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReglagesAnnonces(p: Pilote) = Carte("Annonces et météo") {
@@ -821,6 +885,7 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
     var og by remember { mutableStateOf(Stockage.oreilleGauche == EtatOreille.PANNE) }
     var od by remember { mutableStateOf(Stockage.oreilleDroite == EtatOreille.PANNE) }
     ReglagesIa(p)
+    Maison(p)
     ReglagesAnnonces(p)
     ReglagesNuit(p)
 

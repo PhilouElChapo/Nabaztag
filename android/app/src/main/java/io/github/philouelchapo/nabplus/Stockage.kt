@@ -88,6 +88,14 @@ object Stockage {
 
     fun garderModeleIa(i: Ia, v: String) = p.edit().putString("modele_${i.name}", v.trim()).apply()
 
+    var jetonTelldus: String
+        get() = p.getString("telldus", "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
+        set(v) = p.edit().putString("telldus", if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()
+
+    var appareils: List<Appareil>
+        get() = lireAppareils(p.getString("appareils", "{}").orEmpty())
+        set(v) = p.edit().putString("appareils", ecrireAppareils(v)).apply()
+
     var signal: Signal
         get() = Signal.entries.firstOrNull { it.name == p.getString("signal", "") } ?: Signal.VOIX
         set(v) = p.edit().putString("signal", v.name).apply()

@@ -175,6 +175,7 @@ class TestsTronques {
     @Test fun rienDeCoupe() {
         Stockage.ouvrir(instr.targetContext)
         val stations = List(30) { Station("Une station de radio au nom plutôt long $it", "s$it") }
+        Stockage.appareils = listOf(Appareil("1", "Lampe du salon", 19), Appareil("2", "Volet de la grande chambre d'amis", 896, true), Appareil("3", "Suspension", 3))
         Stockage.toutesRadios = stations          // la liste est mesuree dans sa page, comme dans l'appli
         val rien: (Apparence) -> Unit = {}
         val ecrans = listOf<Pair<String, @Composable () -> Unit>>(

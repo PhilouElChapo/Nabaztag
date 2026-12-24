@@ -50,6 +50,27 @@ class TestsLecture {
         for (x in listOf("Comment vas-tu ?", "Léa", "Cannes", "20 mots")) assertTrue(x, x in c)
     }
 
+    @Test fun maisonEtOrdres() {
+        val l = lireAppareils("""{"device":[{"id":"12","name":"Salon","methods":19},{"id":"7","name":"Bouton","methods":0},{"id":"9","name":"Portail","methods":1}]}""")
+        assertEquals(listOf("Portail", "Salon"), l.map { it.nom })
+        assertEquals(listOf(Ordre.ALLUMER, Ordre.ETEINDRE, Ordre.VARIER), l[1].ordres)
+        assertEquals(l, lireAppareils(ecrireAppareils(l)))
+        assertEquals("Device not found", erreurTelldus("""{"error":"Device not found"}"""))
+        assertEquals(null, erreurTelldus("""{"status":"success"}"""))
+
+        val c = Catalogue(listOf(Station("FIP", "fip")), listOf("Vague"), listOf(l[1]))       // le portail n'est pas autorise
+        val bon = lirePlan("```json\n{\"dire\":\"C'est allumé.\",\"actions\":[{\"type\":\"appareil\",\"cible\":\"12\",\"ordre\":\"on\"},{\"type\":\"radio\",\"cible\":\"fip\"}]}\n```", c)
+        assertEquals("C'est allumé.", bon.dire)
+        assertEquals(listOf(Action("appareil", "12", -1, Ordre.ALLUMER), Action("radio", "fip")), bon.actions)
+        for (x in listOf("""{"type":"appareil","cible":"9","ordre":"on"}""", """{"type":"appareil","cible":"12","ordre":"up"}""", """{"type":"appareil","cible":"12","ordre":"dim"}""",
+            """{"type":"volume","valeur":300}""", """{"type":"radio","cible":"inconnue"}""", """{"type":"effacer"}""", """{"type":"lumieres","cible":"rouge"}""")) {
+            val p = lirePlan("""{"dire":"ok","actions":[$x]}""", c)
+            assertTrue(x, p.actions.isEmpty() && p.refuses == 1)
+        }
+        assertEquals(Plan("Bonjour toi !", emptyList(), 0), lirePlan(" Bonjour toi ! ", c))
+        assertTrue("12=Salon [on|off|dim]" in consignePlan(c) && "Portail" !in consignePlan(c))
+    }
+
     @Test fun gestesDeLaTete() {
         val g = lireGestes("""{"button_actions":{"click":{"type":"radio","station":"rtl2"},"long_click":{"type":"webhook","url":"https://exemple.fr"}},"gestures":["click"]}""")
         assertEquals(Geste("radio", "rtl2"), g["click"])

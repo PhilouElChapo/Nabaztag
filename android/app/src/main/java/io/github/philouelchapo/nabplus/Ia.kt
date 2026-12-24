@@ -23,7 +23,7 @@ enum class Moment(val texte: String, val consigne: String, val simple: String) {
 
 data class Meteo(val ciel: String, val mini: Int, val maxi: Int, val pluie: Int, val conseil: String)
 
-private fun http(url: String, entetes: Map<String, String> = emptyMap(), corps: JSONObject? = null): Reponse {
+internal fun http(url: String, entetes: Map<String, String> = emptyMap(), corps: JSONObject? = null): Reponse {
     var c: HttpURLConnection? = null
     return try {
         c = URL(url).openConnection() as HttpURLConnection

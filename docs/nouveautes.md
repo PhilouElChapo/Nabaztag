@@ -1,5 +1,11 @@
 # Nouveautés de Nabaztag+
 
+## 0.1.6
+
+- Donne des ordres au lapin, à la voix ou par écrit : radio, volume, dodo, lumières, danses, météo, blague.
+- Commande ta maison avec Telldus : « allume le salon ». Tu choisis un par un les appareils que la voix peut commander.
+- Si un ordre échoue, le lapin le dit au lieu de prétendre l'avoir fait.
+
 ## 0.1.5
 
 - Parler au lapin, sur l'accueil : il dit « Je t'écoute » (ou s'allume en bleu), écoute, puis te répond avec Claude ou Gemini.

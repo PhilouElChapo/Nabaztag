@@ -24,7 +24,7 @@ enum class Signal(val texte: String) { VOIX("Il dit « Je t'écoute »"), LUMIER
 
 /** Un echange complet : signal, ecoute, reponse de l'IA choisie, puis le lapin la dit. */
 object Conversation {
-    suspend fun tour(): String {
+    suspend fun tour(c: Context): String {
         val s = signaler()
         if (s != null && !s.ok) return if (s.code == -1) s.corps else s.erreur
         val r = Terrier.ecouter(Stockage.secondesEcoute)
@@ -33,13 +33,17 @@ object Conversation {
         val o = if (r.ok) try { JSONObject(r.corps) } catch (e: Exception) { null } else null
         val entendu = o?.optString("heard").orEmpty()
         if (entendu.isEmpty() || o?.optString("answer").orEmpty().isNotEmpty()) return compte
-        if (Stockage.clefIa(Stockage.ia).isEmpty()) return "$compte\nPour qu'il réponde, saisis une clef Claude ou Gemini dans l'onglet Lapin."
+        return "$compte\n" + repondre(c, entendu)
+    }
+
+    /** Comprend une demande entendue ou ecrite, agit s'il le faut, et fait repondre le lapin. */
+    suspend fun repondre(c: Context, demande: String): String {
+        if (Stockage.clefIa(Stockage.ia).isEmpty()) return "Pour qu'il réponde, saisis une clef Claude ou Gemini dans l'onglet Lapin."
         val meteo = if (Stockage.lieuChoisi) chercherMeteo(0) else null
         val jour = SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.FRANCE).format(Date())
-        val a = Redacteur.demander(consigneReponse(entendu, Stockage.prenom, jour, meteo, Stockage.lieu.nom, Stockage.maxMots))
-        if (!a.ok) return "$compte\n${a.corps}"
-        val d = Terrier.dire(a.corps)
-        return "$compte\nRéponse : ${a.corps}" + if (d.ok) "" else "\nPas dite : ${d.erreur}"
+        val cat = Executeur.catalogue()
+        val a = Redacteur.demander(consigneReponse(demande, Stockage.prenom, jour, meteo, Stockage.lieu.nom, Stockage.maxMots) + "\n" + consignePlan(cat))
+        return if (a.ok) Executeur.jouer(c, lirePlan(a.corps, cat), cat) else a.corps
     }
 
     private suspend fun signaler(): Reponse? = when (Stockage.signal) {
@@ -56,7 +60,7 @@ fun consigneReponse(entendu: String, prenom: String, jour: String, meteo: Meteo?
     if (meteo != null) append("Météo du jour à $lieu : ${meteo.ciel}, ${meteo.mini} à ${meteo.maxi} degrés, pluie ${meteo.pluie} %.\n")
     append("Il t'a dit : « $entendu »\n")
     append("Réponds en français, en trois phrases au plus, chacune de $max mots au plus, sans emoji, sans liste, sans guillemets. ")
-    append("Si tu ne sais pas, dis-le simplement. N'affirme jamais avoir fait une action : tu ne peux que parler.")
+    append("Si tu ne sais pas, dis-le simplement.")
 }
 
 /** Porte d'entree pour Tasker et AutoRemote : n'obeit qu'avec la clef affichee dans l'appli. */
@@ -86,7 +90,7 @@ class EcouteEnFond : JobService() {
         Stockage.ouvrir(this)
         portee.launch {
             try {
-                val r = Conversation.tour()
+                val r = Conversation.tour(this@EcouteEnFond)
                 Stockage.noter(r.replace("\n", " · "), r.startsWith("Entendu"))
                 if (r.startsWith("Le lapin n'a rien entendu")) Terrier.dire("Je n'ai rien entendu.")
             } finally {
