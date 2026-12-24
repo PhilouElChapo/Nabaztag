@@ -1,5 +1,13 @@
 # Nouveautés de Nabaztag+
 
+## 0.1.7
+
+- Nouvel onglet Maison : un tableau « Appareil, Je dis » déjà rempli de propositions, à corriger puis à enregistrer.
+- Tuya : prises, radiateurs (marche, arrêt, confort, éco, hors gel…) et capteurs, avec ta clef de tuya.ai.
+- Capteurs de température et d'humidité Telldus et Tuya, à l'écran et à la voix : « quelle température dans le bureau ? ».
+- Confirmation oui ou non sur le téléphone avant un ordre sensible, comme un portail.
+- Tasker peut aussi donner des ordres : couleur de la respiration, veilleuse, volume, radio, phrase à dire…
+
 ## 0.1.6
 
 - Donne des ordres au lapin, à la voix ou par écrit : radio, volume, dodo, lumières, danses, météo, blague.

@@ -3,6 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
@@ -26,12 +27,14 @@
         <receiver android:name=".Declencheur" android:exported="true">
             <intent-filter>
                 <action android:name="io.github.philouelchapo.nabplus.ECOUTER" />
+                <action android:name="io.github.philouelchapo.nabplus.ORDRE" />
             </intent-filter>
         </receiver>
         <service
             android:name=".EcouteEnFond"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".ReponseConfirmation" android:exported="false" />
         <receiver android:name=".SuiviInstallation" android:exported="false" />
     </application>
 </manifest>

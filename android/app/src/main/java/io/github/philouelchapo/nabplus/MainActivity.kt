@@ -30,6 +30,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() { super.onStart(); Confirmation.visible = true }
+    override fun onStop() { Confirmation.visible = false; super.onStop() }
+
     override fun onResume() {
         super.onResume()
         reprises++
@@ -95,6 +99,8 @@ class Pilote(private val portee: CoroutineScope, val messages: SnackbarHostState
     var progres by mutableStateOf<Float?>(null)
     /** Fenetre de mise a jour ouverte, et ce qu'elle doit dire (autorisation, echec). */
     var montrerMaj by mutableStateOf(false)
+    /** Une extension « maison » est active : son onglet se montre. */
+    var maison by mutableStateOf(Maison.active)
     var messageMaj by mutableStateOf<String?>(null)
     var attendAutorisation = false
     private var remise = ""
@@ -158,8 +164,12 @@ internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) 
 
     val onglets = listOf(
         "Accueil" to Icons.Filled.Home, "Radio" to Icons.Filled.PlayArrow,
-        "Corps" to null, "Lapin" to Icons.Filled.Settings
+        "Corps" to null, "Lapin" to Icons.Filled.Settings, "Maison" to null
     )
+    val ordre = if (p.maison) listOf(0, 1, 2, 4, 3) else listOf(0, 1, 2, 3)
+    if (onglet !in ordre) onglet = 3
+    val question by Confirmation.attente.collectAsState()
+    question?.let { q -> FenetreConfirmation(q.quoi) { Confirmation.repondre(q.id, it) } }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(messages) },
@@ -167,11 +177,13 @@ internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) 
             Column {
             BarreInfo(p)
             NavigationBar {
-                onglets.forEachIndexed { i, (nom, icone) ->
+                ordre.forEach { i ->
+                    val (nom, icone) = onglets[i]
                     NavigationBarItem(
                         selected = onglet == i, onClick = { onglet = i },
                         icon = {
                             if (icone != null) Icon(icone, null)
+                            else if (i == 4) Icon(painterResource(R.drawable.ic_maison), null)
                             else Icon(painterResource(R.drawable.ic_lapin_blanc), null, Modifier.size(24.dp), tint = Color.Unspecified)
                         }, label = { Text(nom, maxLines = 1, softWrap = false) }
                     )
@@ -185,6 +197,7 @@ internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) 
                 0 -> EcranAccueil(p)
                 1 -> EcranRadio(p)
                 2 -> EcranCorps(p)
+                4 -> EcranMaison(p)
                 else -> EcranLapin(p, apparence, choisirApparence)
             }
         }

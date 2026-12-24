@@ -20,7 +20,7 @@ KT = sorted(glob.glob(MAIN + "/java/**/*.kt", recursive=True))
 
 # Sécurité : toute permission ajoutée doit l'être ici aussi, avec sa raison
 PERMISSIONS = {
-    MAIN + "/AndroidManifest.xml": {"INTERNET", "ACCESS_NETWORK_STATE"},                # parler au Terrier ; écoute en fond seulement avec du réseau
+    MAIN + "/AndroidManifest.xml": {"INTERNET", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS"},   # Terrier ; écoute en fond avec du réseau ; confirmation oui ou non
     "android/app/src/github/AndroidManifest.xml": {"REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION"},  # mise à jour
 }
 # Appli distribuée : rien de l'auteur dans l'interface. Les lignes du dépôt GitHub sont exclues.

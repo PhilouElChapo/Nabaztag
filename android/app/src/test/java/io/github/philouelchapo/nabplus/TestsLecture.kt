@@ -50,26 +50,68 @@ class TestsLecture {
         for (x in listOf("Comment vas-tu ?", "Léa", "Cannes", "20 mots")) assertTrue(x, x in c)
     }
 
+    private val fil = """{"success":true,"result":{"model":"{\\"services\\":[{\\"properties\\":[{\\"code\\":\\"switch\\",\\"accessMode\\":\\"rw\\",\\"typeSpec\\":{\\"type\\":\\"bool\\"}},{\\"code\\":\\"mode\\",\\"accessMode\\":\\"rw\\",\\"typeSpec\\":{\\"type\\":\\"enum\\",\\"range\\":[\\"hot\\",\\"eco\\",\\"cold\\",\\"comfortable1\\"]}},{\\"code\\":\\"temp_set\\",\\"accessMode\\":\\"rw\\",\\"typeSpec\\":{\\"type\\":\\"value\\",\\"min\\":0,\\"max\\":40,\\"scale\\":0}}]}]}"}}"""
+
+    @Test fun fichesTuya() {
+        val r = lireTuya("abc", "Radiateur Salon", fil).single()
+        assertEquals(listOf(Ordre.ALLUMER, Ordre.ETEINDRE, Ordre.MODE, Ordre.TEMPERATURE), r.ordres)
+        assertEquals("hors gel", nomMode("cold", r.modes))
+        assertEquals("froid", nomMode("cold", listOf("cold", "hot")))
+        assertEquals("""{"mode":"cold","switch":true}""", proprietes(r, Ordre.MODE, -1, "cold").toString().let { org.json.JSONObject(it) }.let { o -> org.json.JSONObject().put("mode", o.get("mode")).put("switch", o.get("switch")).let { """{"mode":"${it.get("mode")}","switch":${it.get("switch")}}""" } })
+        assertEquals(null, proprietes(r, Ordre.MODE, -1, "inconnu"))
+        assertEquals(null, proprietes(r, Ordre.TEMPERATURE, 60, ""))
+        assertTrue("température masquée tant qu'elle n'est pas activée", Ordre.TEMPERATURE !in r.ordresVoix)
+        val c = """{"result":{"model":"{\\"services\\":[{\\"properties\\":[{\\"code\\":\\"temp_current\\",\\"accessMode\\":\\"ro\\",\\"typeSpec\\":{\\"type\\":\\"value\\",\\"scale\\":1}},{\\"code\\":\\"battery_state\\",\\"accessMode\\":\\"ro\\",\\"typeSpec\\":{\\"type\\":\\"enum\\"}}]}]}"}}"""
+        val k = lireTuya("d", "Bureau", c).single()
+        assertTrue(k.capteur)
+        assertEquals(mapOf("Température" to "8,5 °C", "Pile" to "bonne"), lireMesures(k, org.json.JSONObject("""{"temp_current":85,"battery_state":"high"}""")))
+        assertTrue(lireTuya("e", "Infrarouge", """{"result":{"model":"{\\"services\\":[{\\"properties\\":[{\\"code\\":\\"ir_send\\",\\"accessMode\\":\\"rw\\",\\"typeSpec\\":{\\"type\\":\\"string\\"}}]}]}"}}""").isEmpty())
+        assertEquals(null, erreurTuya("""{"success":true,"result":{}}"""))
+        assertEquals("Clef Tuya refusée ou expirée", erreurTuya("""{"success":false,"code":1010,"msg":"token invalid"}"""))
+    }
+
+    @Test fun propositions() {
+        assertEquals("allume séjour", proposer("Séjour ON", false))
+        assertEquals("éteins meuble", proposer("Meuble OFF", false))
+        assertEquals("radiateur salon", proposer("Radiateur Salon", false))
+        assertEquals("température bureau", proposer("Bureau", true))
+        for (x in listOf("Z Clim", "ZZ Clim", "Alarme", "Détecteur Fumée", "Virtual Device 2")) assertEquals(x, "", proposer(x, false))
+        val portail = fusionner(emptyList(), listOf(Fiche(Source.TELLDUS, "1", "Portail", listOf(Ordre.ALLUMER)))).single()
+        assertTrue(portail.confirmer && !portail.enregistree)
+        val garde = fusionner(listOf(portail.copy(dire = "grille", enregistree = true)), listOf(portail.copy(nom = "Portail 2", dire = ""))).single()
+        assertEquals("grille", garde.dire)
+        assertTrue(garde.enregistree)
+    }
+
     @Test fun maisonEtOrdres() {
-        val l = lireAppareils("""{"device":[{"id":"12","name":"Salon","methods":19},{"id":"7","name":"Bouton","methods":0},{"id":"9","name":"Portail","methods":1}]}""")
-        assertEquals(listOf("Portail", "Salon"), l.map { it.nom })
-        assertEquals(listOf(Ordre.ALLUMER, Ordre.ETEINDRE, Ordre.VARIER), l[1].ordres)
-        assertEquals(l, lireAppareils(ecrireAppareils(l)))
+        val l = lireTelldus("""{"device":[{"id":"12","name":"Salon","methods":19},{"id":"7","name":"Bouton","methods":0},{"id":"9","name":"Volet","methods":3}]}""")
+        assertEquals(listOf("Salon", "Volet"), l.map { it.nom })
         assertEquals("Device not found", erreurTelldus("""{"error":"Device not found"}"""))
         assertEquals(null, erreurTelldus("""{"status":"success"}"""))
+        val (capteur, v) = lireCapteursTelldus("""{"sensor":[{"id":"5","name":"Chambre","data":[{"name":"temp","value":"23.8"}]}]}""").single()
+        assertEquals("23,8 °C", v["Température"])
 
-        val c = Catalogue(listOf(Station("FIP", "fip"), Station("Ma radio", url = "https://exemple.fr/a.mp3")), listOf("Vague"), listOf(l[1]))       // le portail n'est pas autorise
-        val bon = lirePlan("```json\n{\"dire\":\"C'est allumé.\",\"actions\":[{\"type\":\"appareil\",\"cible\":\"12\",\"ordre\":\"on\"},{\"type\":\"radio\",\"cible\":\"fip\"}]}\n```", c)
-        assertEquals("C'est allumé.", bon.dire)
-        assertEquals(listOf(Action("appareil", "12", -1, Ordre.ALLUMER), Action("radio", "fip")), bon.actions)
+        val salon = l[0].copy(dire = "lumière salon", enregistree = true)
+        val radiateur = lireTuya("abc", "Radiateur Salon", fil).single().copy(dire = "radiateur salon", enregistree = true)
+        assertEquals(listOf(salon, radiateur, capteur), lireFiches(ecrireFiches(listOf(salon, radiateur, capteur))))
+        val c = Catalogue(listOf(Station("FIP", "fip"), Station("Ma radio", url = "https://exemple.fr/a.mp3")), listOf("Vague"), listOf(salon, radiateur, l[1].copy(dire = "volet", inverse = true)), listOf(capteur.copy(dire = "température chambre")))
+        val bon = lirePlan("```json\n{\"dire\":\"C'est fait.\",\"actions\":[{\"type\":\"appareil\",\"cible\":\"1\",\"ordre\":\"on\"},{\"type\":\"appareil\",\"cible\":2,\"ordre\":\"mode\",\"mode\":\"cold\"},{\"type\":\"radio\",\"cible\":\"fip\"}]}\n```", c)
+        assertEquals("C'est fait.", bon.dire)
+        assertEquals(listOf(Action("appareil", "1", -1, Ordre.ALLUMER), Action("appareil", "2", -1, Ordre.MODE, "cold"), Action("radio", "fip")), bon.actions)
         assertEquals("Ma radio", lirePlan("""{"dire":"","actions":[{"type":"radio","cible":"Ma radio"}]}""", c).actions.single().cible)
-        for (x in listOf("""{"type":"appareil","cible":"9","ordre":"on"}""", """{"type":"appareil","cible":"12","ordre":"up"}""", """{"type":"appareil","cible":"12","ordre":"dim"}""",
+        for (x in listOf("""{"type":"appareil","cible":"9","ordre":"on"}""", """{"type":"appareil","cible":"0","ordre":"on"}""", """{"type":"appareil","cible":"1","ordre":"up"}""", """{"type":"appareil","cible":"1","ordre":"dim"}""",
+            """{"type":"appareil","cible":"2","ordre":"mode","mode":"froid"}""", """{"type":"appareil","cible":"2","ordre":"temp","valeur":20}""",
             """{"type":"volume","valeur":300}""", """{"type":"radio","cible":"inconnue"}""", """{"type":"effacer"}""", """{"type":"lumieres","cible":"rouge"}""")) {
             val p = lirePlan("""{"dire":"ok","actions":[$x]}""", c)
             assertTrue(x, p.actions.isEmpty() && p.refuses == 1)
         }
         assertEquals(Plan("Bonjour toi !", emptyList(), 0), lirePlan(" Bonjour toi ! ", c))
-        assertTrue("12=Salon [on|off|dim]" in consignePlan(c) && "Portail" !in consignePlan(c))
+        val t = consignePlan(c, mapOf(capteur.cle to v))
+        for (x in listOf("1 = « lumière salon » [on|off|dim]", "cold=hors gel", "3 = « volet » [on=fermer|off=ouvrir]", "« température chambre » température 23,8 °C")) assertTrue(x + "\n" + t, x in t)
+
+        assertEquals(Action("respiration", "blue"), Executeur.lireTasker("respiration", "Bleu", c))
+        assertEquals(Action("radio", "fip"), Executeur.lireTasker("radio", "FIP", c))
+        assertEquals(null, Executeur.lireTasker("respiration", "marron", c))
     }
 
     @Test fun gestesDeLaTete() {

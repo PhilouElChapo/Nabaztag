@@ -176,7 +176,11 @@ class TestsTronques {
         Stockage.ouvrir(instr.targetContext)
         val stations = List(30) { Station("Une station de radio au nom plutôt long $it", "s$it") }
         Extension.entries.forEach { it.active = true }
-        Stockage.appareils = listOf(Appareil("1", "Lampe du salon", 19), Appareil("2", "Volet de la grande chambre d'amis", 896, true), Appareil("3", "Suspension", 3))
+        val radiateur = Fiche(Source.TUYA, "1", "Radiateur chambre bleue", listOf(Ordre.ALLUMER, Ordre.ETEINDRE, Ordre.MODE, Ordre.TEMPERATURE), modes = listOf("hot", "eco", "cold", "comfortable1", "comfortable2", "auto"), dire = "radiateur chambre bleue")
+        val volet = Fiche(Source.TELLDUS, "2", "Volet séjour", listOf(Ordre.ALLUMER, Ordre.ETEINDRE), dire = "volet séjour", enregistree = true, confirmer = true)
+        val capteur = Fiche(Source.TUYA, "3", "Maison de campagne extérieur", mesures = listOf(Mesurable("temp_current", "Température", 1, " °C"), Mesurable("humidity_value", "Humidité", 0, " %")), dire = "température extérieur")
+        Stockage.fiches = listOf(radiateur, volet, capteur, Fiche(Source.TELLDUS, "4", "Z Alarme désactivée condition", listOf(Ordre.ALLUMER)))
+        Capteurs.valeurs.value = mapOf(capteur.cle to mapOf("Température" to "10,7 °C", "Humidité" to "63 %", "Pile" to "bonne"))
         Stockage.toutesRadios = stations          // la liste est mesuree dans sa page, comme dans l'appli
         val rien: (Apparence) -> Unit = {}
         val ecrans = listOf<Pair<String, @Composable () -> Unit>>(
@@ -187,6 +191,10 @@ class TestsTronques {
             "Ajouter un flux" to { AjoutStation({}) {} },
             "Fenêtre de mise à jour" to { Avec(null, true) { p -> FenetreMaj(p, p.nouvelle!!) {} } },
             "Fenêtre de mise à jour, téléchargement" to { Avec(null, true) { p -> p.progres = .42f; p.messageMaj = "Mise à jour impossible : téléchargement incomplet"; FenetreMaj(p, p.nouvelle!!) {} } },
+            "Maison" to { Avec(null) { EcranMaison(it) } },
+            "Fiche d'un radiateur" to { Avec(null) { FicheOuverte(it, radiateur, listOf(radiateur, volet.copy(dire = radiateur.dire)), {}) {} } },
+            "Fiche d'un volet" to { Avec(null) { FicheOuverte(it, volet, listOf(volet), {}) {} } },
+            "Confirmation" to { FenetreConfirmation("Portail : ouvrir") {} },
             "Choix d'un geste" to { ChoixGeste("Deux appuis longs", Geste("webhook"), stations.take(3), {}) {} },
             "Corps" to { Avec(null) { EcranCorps(it) } },
             "Lapin" to { Avec(null, true) { EcranLapin(it, Apparence.AUTO, rien) } },

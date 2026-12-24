@@ -86,13 +86,13 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
-private fun Page(contenu: @Composable ColumnScope.() -> Unit) = Column(
+internal fun Page(contenu: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp), content = contenu
 )
 
 @Composable
-private fun Carte(titre: String? = null, contenu: @Composable ColumnScope.() -> Unit) = Card(
+internal fun Carte(titre: String? = null, contenu: @Composable ColumnScope.() -> Unit) = Card(
     Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
 ) {
@@ -618,67 +618,6 @@ private fun ReglagesIa(p: Pilote) = Carte("Intelligence artificielle") {
     }
 }
 
-/** Appareils Telldus : on choisit un par un ceux que la voix peut commander. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Maison(p: Pilote) = Carte("Maison (Telldus)") {
-    var jeton by remember { mutableStateOf("") }
-    var voir by remember { mutableStateOf(false) }
-    var garde by remember { mutableStateOf(Stockage.jetonTelldus.isNotEmpty()) }
-    var appareils by remember { mutableStateOf(Stockage.appareils) }
-    OutlinedTextField(
-        jeton, { jeton = it }, Modifier.fillMaxWidth(), singleLine = true,
-        label = { Text(if (garde) "Jeton enregistré" else "Jeton Telldus") },
-        visualTransformation = if (voir) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = {
-            IconButton(onClick = { voir = !voir }) {
-                Icon(painterResource(if (voir) R.drawable.oeil_barre else R.drawable.oeil), if (voir) "Masquer le jeton Telldus" else "Voir le jeton Telldus")
-            }
-        }
-    )
-    Text("A créer sur live.telldus.com : Profil, puis API tokens. Il reste chiffré sur ce téléphone.", style = MaterialTheme.typography.bodySmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(enabled = (jeton.isNotBlank() || garde) && !p.occupe, onClick = {
-            if (jeton.isNotBlank()) Stockage.jetonTelldus = jeton
-            jeton = ""; garde = true; voir = false
-            p.faire {
-                p.occupe = true
-                val r = try { Telldus.lister() } finally { p.occupe = false }
-                if (r.ok) appareils = Stockage.appareils
-                p.messages.showSnackbar(if (r.ok) "${appareils.size} appareils trouvés" else r.corps)
-            }
-        }) { Text("Lire mes appareils") }
-        if (garde) TextButton(onClick = { Stockage.jetonTelldus = ""; Stockage.appareils = emptyList(); garde = false; appareils = emptyList() }) { Text("Oublier") }
-    }
-    if (appareils.isNotEmpty()) {
-        Text("Active ceux que la voix peut commander. Le lapin ne reconnaît pas qui parle : laisse désactivés un portail, une porte ou une alarme.", style = MaterialTheme.typography.bodyMedium)
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-            items(appareils) { a ->
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(a.nom, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Switch(a.voix, { v ->
-                            appareils = appareils.map { if (it.id == a.id) it.copy(voix = v) else it }
-                            Stockage.appareils = appareils
-                        }, Modifier.padding(start = 8.dp).semantics { contentDescription = "Voix pour ${a.nom}" })
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        a.ordres.filter { it != Ordre.VARIER }.forEach { o ->
-                            TextButton(enabled = !p.occupe, onClick = {
-                                p.faire {
-                                    val r = Telldus.commander(a, o)
-                                    p.journal = Stockage.journal()
-                                    p.messages.showSnackbar(if (r.ok) "Envoyé : ${o.texte}, ${a.nom}" else r.corps)
-                                }
-                            }) { Text(o.texte) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReglagesAnnonces(p: Pilote) = Carte("Annonces et météo") {
@@ -792,21 +731,33 @@ internal fun ChoixGeste(titre: String, actuel: Geste?, radios: List<Station>, fe
     dismissButton = { TextButton(onClick = fermer) { Text("Annuler") } }
 )
 
-/** Ce qu'il faut coller dans l'action « Envoyer une intention » de Tasker. */
+/** Ce qu'il faut coller dans l'action « Send Intent » de Tasker. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppelTasker(p: Pilote) = Carte("Appel depuis Tasker") {
     val c = LocalContext.current
-    Text("Pour que l'appui long sur la tête, reçu par AutoRemote, lance la conversation. Dans Tasker : Système, puis Envoyer une intention, cible Broadcast Receiver.", style = MaterialTheme.typography.bodyMedium)
+    var ordre by rememberSaveable { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Action" to Declencheur.ACTION, "Extra" to "clef:" + Stockage.clefTasker, "Package" to c.packageName, "Class" to Declencheur::class.java.name).forEach { (n, v) ->
+        FilterChip(!ordre, { ordre = false }, { Text("Ecouter") })
+        FilterChip(ordre, { ordre = true }, { Text("Donner un ordre") })
+    }
+    Text("Dans la tâche Tasker, ajoute l'action Système, Send Intent. Colle chaque valeur dans le champ du même nom, et choisis Target : Broadcast Receiver.", style = MaterialTheme.typography.bodyMedium)
+    val champs = listOf("Action" to if (ordre) Declencheur.ORDRE else Declencheur.ACTION, "Extra" to "clef:" + Stockage.clefTasker) +
+        (if (ordre) listOf("2e Extra" to "faire:respiration", "3e Extra" to "valeur:bleu") else emptyList()) +
+        listOf("Package" to c.packageName, "Class" to Declencheur::class.java.name)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        champs.forEach { (n, v) ->
             OutlinedButton(onClick = {
                 c.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(n, v))
                 p.faire { p.messages.showSnackbar("$n copié") }
             }) { Text("Copier $n") }
         }
     }
-    Text("Colle chaque valeur dans le champ du même nom. L'extra contient une clef propre à ton téléphone : ne la partage pas.", style = MaterialTheme.typography.bodySmall)
+    if (ordre) Text(
+        "Ordres possibles après « faire: » : respiration, veilleuse et lumieres (rouge, jaune, vert, cyan, bleu, violet, blanc), volume (0 à 100), radio (son nom, ou stop), danse (son nom), dodo, reveil, dire (un texte), demande (une phrase comprise par l'IA).",
+        style = MaterialTheme.typography.bodySmall
+    )
+    Text("Le premier extra contient une clef propre à ton téléphone : ne la partage pas.", style = MaterialTheme.typography.bodySmall)
 }
 
 /** Pour les curieux : n'importe quelle commande de l'API du Terrier. */
@@ -908,12 +859,13 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
                     Text(e.texte, fontWeight = FontWeight.Bold)
                     Text(e.aide, style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(e in actives, { v -> e.active = v; actives = if (v) actives + e else actives - e },
+                Switch(e in actives, { v -> e.active = v; actives = if (v) actives + e else actives - e; p.maison = Maison.active },
                     Modifier.padding(start = 8.dp).semantics { contentDescription = "Extension ${e.texte}" })
             }
         }
     }
-    if (Extension.TELLDUS in actives) Maison(p)
+    if (Extension.TELLDUS in actives) JetonMaison(p, Source.TELLDUS, "A créer sur live.telldus.com : Profil, puis API tokens.")
+    if (Extension.TUYA in actives) JetonMaison(p, Source.TUYA, "A créer sur tuya.ai, avec le compte de l'appli Tuya ou Smart Life.")
     if (Extension.TASKER in actives) AppelTasker(p)
     if (Extension.LIBRE in actives) RequeteLibre(p)
 

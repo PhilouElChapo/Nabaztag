@@ -1,16 +1,20 @@
 package io.github.philouelchapo.nabplus
 
-import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /** Ce qui ne sert pas a tout le monde : eteint au depart, chacun active ce qui le concerne. */
 enum class Extension(val texte: String, val aide: String) {
-    TELLDUS("Maison Telldus", "Commander à la voix les lampes et volets d'un compte Telldus Live"),
-    TASKER("Tasker et AutoRemote", "Lancer la conversation depuis une autre appli"),
+    TELLDUS("Maison Telldus", "Lampes, volets et capteurs d'un compte Telldus Live"),
+    TUYA("Maison Tuya", "Prises, radiateurs et capteurs de l'appli Tuya ou Smart Life"),
+    TASKER("Tasker et AutoRemote", "Lancer la conversation ou donner un ordre depuis une autre appli"),
     LIBRE("Requête libre", "Envoyer n'importe quelle commande au Terrier, pour les curieux");
 
     var active: Boolean
@@ -18,15 +22,98 @@ enum class Extension(val texte: String, val aide: String) {
         set(v) = Stockage.activerExtension(this, v)
 }
 
-/** Un appareil Telldus ; voix : l'utilisateur accepte que l'IA le commande. */
-data class Appareil(val id: String, val nom: String, val methodes: Int, val voix: Boolean = false) {
-    /** Ordres que l'appareil accepte, dans l'ordre d'affichage. */
-    val ordres: List<Ordre> get() = Ordre.entries.filter { methodes and it.bit != 0 }
+enum class Source(val texte: String, val extension: Extension) {
+    TELLDUS("Telldus", Extension.TELLDUS), TUYA("Tuya", Extension.TUYA)
 }
 
-enum class Ordre(val cle: String, val texte: String, val bit: Int, val fonction: String) {
+/** bit : valeur de l'ordre dans l'API de Telldus. */
+enum class Ordre(val cle: String, val texte: String, val bit: Int = 0, val fonction: String = "") {
     ALLUMER("on", "Allumer", 1, "turnOn"), ETEINDRE("off", "Eteindre", 2, "turnOff"), VARIER("dim", "Varier", 16, "dim"),
-    MONTER("up", "Monter", 128, "up"), DESCENDRE("down", "Descendre", 256, "down"), ARRETER("stop", "Arrêter", 512, "stop")
+    MONTER("up", "Ouvrir", 128, "up"), DESCENDRE("down", "Fermer", 256, "down"), ARRETER("stop", "Arrêter", 512, "stop"),
+    MODE("mode", "Mode"), TEMPERATURE("temp", "Température")
+}
+
+/** Une valeur lisible : code chez le fournisseur, nom affiche, diviseur (10^echelle) et unite. */
+data class Mesurable(val code: String, val nom: String, val echelle: Int = 0, val unite: String = "")
+
+/**
+ * Un appareil et ce que l'utilisateur a decide. Tant qu'il n'est pas enregistre, ou si « dire » est vide, l'IA ne le voit pas.
+ * codes : reglage Tuya a changer pour chaque ordre. bornes : mini, maxi et echelle de VARIER et TEMPERATURE.
+ */
+data class Fiche(
+    val source: Source, val id: String, val nom: String, val ordres: List<Ordre> = emptyList(), val codes: Map<Ordre, String> = emptyMap(),
+    val modes: List<String> = emptyList(), val bornes: Map<Ordre, Triple<Int, Int, Int>> = emptyMap(), val mesures: List<Mesurable> = emptyList(),
+    val dire: String = "", val enregistree: Boolean = false, val confirmer: Boolean = false, val inverse: Boolean = false, val temperature: Boolean = false
+) {
+    val cle: String get() = "${source.name}:$id"
+    val capteur: Boolean get() = ordres.isEmpty()
+    val volet: Boolean get() = Regex("volet|store|rideau", RegexOption.IGNORE_CASE).containsMatchIn(nom) && Ordre.ALLUMER in ordres
+    val entendue: Boolean get() = enregistree && dire.isNotBlank()
+
+    /** « allume séjour » contient deja l'ordre : l'appareil est alors un simple bouton. */
+    val bouton: Boolean get() = Ordre.ALLUMER in ordres && Regex("^(allume|éteins|eteins|ouvre|ferme|lance|active|coupe)\\b", RegexOption.IGNORE_CASE).containsMatchIn(dire.trim())
+    val ordresVoix: List<Ordre> get() = if (bouton) listOf(Ordre.ALLUMER) else ordres.filter { it != Ordre.TEMPERATURE || temperature }
+}
+
+/** Fil pilote : cold y veut dire hors gel. Ailleurs (climatisation), cold veut dire froid. */
+fun nomMode(m: String, modes: List<String>): String = (if ("comfortable1" in modes) mapOf(
+    "hot" to "confort", "eco" to "éco", "cold" to "hors gel", "comfortable1" to "confort -1", "comfortable2" to "confort -2", "auto" to "programme"
+) else mapOf(
+    "hot" to "chaud", "eco" to "éco", "cold" to "froid", "auto" to "automatique", "manual" to "manuel", "wet" to "déshumidification", "wind" to "ventilation"
+))[m] ?: m
+
+private val SENSIBLE = Regex("portail|garage|porte|serrure|alarme", RegexOption.IGNORE_CASE)
+
+/** Ce qu'on dirait naturellement ; vide pour ce qu'on ne commande pas (alarmes, detecteurs, noms ranges expres en fin de liste). */
+fun proposer(nom: String, capteur: Boolean): String {
+    val n = nom.replace(Regex("[._]+"), " ").replace(Regex("\\s+"), " ").trim().lowercase()
+    if (Regex("^(z+|x+) ").containsMatchIn(n) || Regex("alarme|d[ée]tecteur|sir[èe]ne|virtual|condition|domotique").containsMatchIn(n)) return ""
+    if (capteur) return if ("temp" in n) n else "température $n"
+    return when {
+        n.endsWith(" on") -> "allume " + n.removeSuffix(" on")
+        n.endsWith(" off") -> "éteins " + n.removeSuffix(" off")
+        else -> n
+    }
+}
+
+private fun nouvelle(f: Fiche) = f.copy(dire = proposer(f.nom, f.capteur), confirmer = !f.capteur && SENSIBLE.containsMatchIn(f.nom))
+
+/** Garde les choix deja faits quand la liste est relue. */
+fun fusionner(anciennes: List<Fiche>, lues: List<Fiche>): List<Fiche> {
+    val avant = anciennes.associateBy { it.cle }
+    return lues.map { n ->
+        avant[n.cle]?.let { n.copy(dire = it.dire, enregistree = it.enregistree, confirmer = it.confirmer, inverse = it.inverse, temperature = it.temperature) } ?: nouvelle(n)
+    }
+}
+
+object Maison {
+    val active: Boolean get() = Source.entries.any { it.extension.active }
+
+    /** Relit la liste d'un fournisseur ; les fiches des autres ne bougent pas. */
+    suspend fun relire(s: Source): Reponse {
+        val (r, lues) = if (s == Source.TELLDUS) Telldus.lister() else Tuya.lister()
+        if (r.ok) Stockage.fiches = (Stockage.fiches.filter { it.source != s } + fusionner(Stockage.fiches.filter { it.source == s }, lues))
+            .sortedWith(compareBy({ it.source }, { it.nom.lowercase() }))
+        return r
+    }
+
+    /** valeur : 0 a 100 pour VARIER, degres pour TEMPERATURE. */
+    suspend fun commander(f: Fiche, o: Ordre, valeur: Int = -1, mode: String = ""): Reponse {
+        val quoi = when (o) {
+            Ordre.MODE -> "${f.nom} : ${nomMode(mode, f.modes)}"
+            Ordre.VARIER -> "${f.nom} : $valeur %"
+            Ordre.TEMPERATURE -> "${f.nom} : $valeur degrés"
+            else -> "${f.nom} : ${o.texte.lowercase()}"
+        }
+        Terrier.etape.value = quoi
+        val r = try {
+            if (f.source == Source.TELLDUS) Telldus.commander(f, o, valeur) else Tuya.commander(f, o, valeur, mode)
+        } finally {
+            Terrier.etape.value = null
+        }
+        Stockage.noter(if (r.ok) quoi else "$quoi : ${r.corps}", r.ok)
+        return r
+    }
 }
 
 /** API de Telldus Live, avec le jeton personnel de l'utilisateur (live.telldus.com, Profil, API tokens). */
@@ -34,7 +121,7 @@ object Telldus {
     private const val BASE = "https://pa-api.telldus.com/oauth2/"
 
     private suspend fun appel(fonction: String): Reponse = withContext(Dispatchers.IO) {
-        val jeton = Stockage.jetonTelldus
+        val jeton = Stockage.jetonMaison(Source.TELLDUS)
         if (jeton.isEmpty()) return@withContext Reponse(-1, "Saisis ton jeton Telldus dans l'onglet Lapin")
         val r = http(BASE + fonction, mapOf("Authorization" to "Bearer $jeton", "Accept" to "application/json"))
         if (r.ok) erreurTelldus(r.corps)?.let { Reponse(-1, "Telldus : $it") } ?: r
@@ -46,28 +133,18 @@ object Telldus {
         })
     }
 
-    /** Quatre listes par minute au plus chez Telldus : elle est donc gardee dans le telephone. */
-    suspend fun lister(): Reponse {
-        val r = appel("devices/list?supportedMethods=" + Ordre.entries.sumOf { it.bit })
-        if (r.ok) {
-            val permis = Stockage.appareils.filter { it.voix }.map { it.id }.toSet()
-            Stockage.appareils = lireAppareils(r.corps).map { it.copy(voix = it.id in permis) }
-        }
-        return r
+    suspend fun lister(): Pair<Reponse, List<Fiche>> {
+        val a = appel("devices/list?supportedMethods=" + Ordre.entries.sumOf { it.bit })
+        if (!a.ok) return a to emptyList()
+        val c = appel("sensors/list?includeValues=1")
+        return c to lireTelldus(a.corps) + if (c.ok) lireCapteursTelldus(c.corps).map { it.first } else emptyList()
     }
 
-    /** niveau : 0 a 100, seulement pour VARIER. */
-    suspend fun commander(a: Appareil, o: Ordre, niveau: Int = 100): Reponse {
-        val quoi = "${o.texte} : ${a.nom}" + if (o == Ordre.VARIER) " à $niveau %" else ""
-        Terrier.etape.value = quoi
-        val r = try {
-            appel("device/${o.fonction}?id=" + URLEncoder.encode(a.id, "UTF-8") + if (o == Ordre.VARIER) "&level=${niveau.coerceIn(0, 100) * 255 / 100}" else "")
-        } finally {
-            Terrier.etape.value = null
-        }
-        Stockage.noter(if (r.ok) quoi else "$quoi : ${r.corps}", r.ok)
-        return r
-    }
+    suspend fun mesures(): Map<String, Map<String, String>>? =
+        appel("sensors/list?includeValues=1").let { r -> if (r.ok) lireCapteursTelldus(r.corps).associate { it.first.cle to it.second } else null }
+
+    suspend fun commander(f: Fiche, o: Ordre, valeur: Int): Reponse =
+        appel("device/${o.fonction}?id=" + URLEncoder.encode(f.id, "UTF-8") + if (o == Ordre.VARIER) "&level=${valeur.coerceIn(0, 100) * 255 / 100}" else "")
 }
 
 /** Telldus repond parfois 200 avec {"error": …} : c'est un echec. */
@@ -77,132 +154,209 @@ fun erreurTelldus(s: String): String? = try {
     "réponse illisible"
 }
 
-fun lireAppareils(s: String): List<Appareil> {
-    val a = try { JSONObject(s).optJSONArray("device") } catch (e: Exception) { null } ?: return emptyList()
+private fun objets(s: String, champ: String): List<JSONObject> {
+    val a = try { JSONObject(s).optJSONArray(champ) } catch (e: Exception) { null } ?: return emptyList()
     return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
-        .map { Appareil(it.optString("id"), it.optString("name").trim().ifEmpty { "Sans nom" }, it.optInt("methods"), it.optBoolean("voix")) }
-        .filter { it.id.isNotEmpty() && it.ordres.isNotEmpty() }
-        .sortedBy { it.nom.lowercase() }
 }
 
-fun ecrireAppareils(l: List<Appareil>): String = JSONObject().put("device", JSONArray().apply {
-    l.forEach { put(JSONObject().put("id", it.id).put("name", it.nom).put("methods", it.methodes).put("voix", it.voix)) }
-}).toString()
+fun lireTelldus(s: String): List<Fiche> = objets(s, "device").map { o ->
+    val m = o.optInt("methods")
+    Fiche(Source.TELLDUS, o.optString("id"), o.optString("name").trim().ifEmpty { "Sans nom" }, Ordre.entries.filter { it.bit != 0 && m and it.bit != 0 })
+}.filter { it.id.isNotEmpty() && it.ordres.isNotEmpty() }
 
-// ---- ce que l'IA a le droit de demander
-
-data class Action(val type: String, val cible: String = "", val valeur: Int = -1, val ordre: Ordre? = null)
-
-data class Plan(val dire: String, val actions: List<Action>, val refuses: Int)
-
-/** Code d'une radio pour l'IA : sa clef du Terrier, ou son nom si elle est reglee par adresse. */
-val Station.code: String get() = cle.ifEmpty { nom }
-
-data class Catalogue(val radios: List<Station>, val danses: List<String>, val appareils: List<Appareil>)
-
-private val INFOS = mapOf(
-    "weather" to "météo", "joke" to "blague", "story" to "histoire", "news" to "actualités", "horoscope" to "horoscope",
-    "time" to "heure", "compliment" to "compliment", "nameday" to "fête du jour"
-)
-
-fun consignePlan(c: Catalogue): String = buildString {
-    append("Tu peux aussi agir, uniquement avec ces actions :\n")
-    append("""{"type":"volume","valeur":0 à 100}, {"type":"dodo"}, {"type":"reveil"}, {"type":"radio_stop"}, {"type":"eteindre_lumieres"},""")
-    append("""{"type":"lumieres","cible":"#rrggbb"} pour les lumières du lapin lui-même,""")
-    append("""{"type":"veilleuse","cible":"${COULEURS_VENTRE.joinToString("|") { it.first }}|off"},""")
-    append("""{"type":"info","cible":"${INFOS.entries.joinToString("|") { it.key }}"} (${INFOS.values.joinToString()}),""")
-    append("""{"type":"danse","cible":"${c.danses.joinToString("|")}"}""")
-    if (c.radios.isNotEmpty()) append(""", {"type":"radio","cible":"code"}. Codes des radios : ${c.radios.joinToString { it.code + "=" + it.nom }}""")
-    append("\n")
-    if (c.appareils.isNotEmpty()) {
-        append("""Appareils de la maison : {"type":"appareil","cible":"numéro","ordre":"…","valeur":0 à 100 seulement pour dim}. """)
-        append(c.appareils.joinToString("; ") { "${it.id}=${it.nom} [${it.ordres.joinToString("|") { o -> o.cle }}]" } + "\n")
-    } else append("Aucun appareil de la maison n'est autorisé : dis-le si on t'en demande un.\n")
-    append("Si plusieurs appareils peuvent convenir, n'agis pas et demande lequel. N'agis que si on te le demande clairement. ")
-    append("""Réponds uniquement par ce JSON : {"dire":"ce que le lapin dit","actions":[…]}. """)
-    append("Si une action échoue, l'appli le dira elle-même : écris « dire » comme si elle réussissait, en une phrase courte.")
-}
-
-/** Ne garde que les actions du catalogue : l'IA ne peut rien inventer. Une reponse sans JSON est seulement dite. */
-fun lirePlan(s: String, c: Catalogue): Plan {
-    val o = try { JSONObject(s.substring(s.indexOf('{'), s.lastIndexOf('}') + 1)) } catch (e: Exception) { return Plan(s.trim(), emptyList(), 0) }
-    val a = o.optJSONArray("actions") ?: JSONArray()
-    val lues = (0 until a.length()).map { a.optJSONObject(it)?.let { x -> lireAction(x, c) } }
-    val bonnes = lues.filterNotNull().take(6)
-    return Plan(o.optString("dire").trim(), bonnes, lues.size - bonnes.size)
-}
-
-private fun lireAction(x: JSONObject, c: Catalogue): Action? {
-    val type = x.optString("type")
-    val cible = x.optString("cible")
-    val valeur = x.optInt("valeur", -1)
-    val ok = when (type) {
-        "volume" -> valeur in 0..100
-        "dodo", "reveil", "radio_stop", "eteindre_lumieres" -> true
-        "lumieres" -> Regex("#[0-9a-fA-F]{6}").matches(cible)
-        "veilleuse" -> cible == "off" || COULEURS_VENTRE.any { it.first == cible }
-        "info" -> cible in INFOS
-        "danse" -> cible in c.danses
-        "radio" -> c.radios.any { it.code == cible }
-        "appareil" -> {
-            val ordre = Ordre.entries.firstOrNull { it.cle == x.optString("ordre") } ?: return null
-            val ap = c.appareils.firstOrNull { it.id == cible } ?: return null
-            if (ordre !in ap.ordres || (ordre == Ordre.VARIER && valeur !in 0..100)) return null
-            return Action(type, cible, valeur, ordre)
-        }
-        else -> false
+/** Chaque capteur avec ses valeurs, deja en clair. */
+fun lireCapteursTelldus(s: String): List<Pair<Fiche, Map<String, String>>> = objets(s, "sensor").mapNotNull { o ->
+    val v = linkedMapOf<String, String>()
+    val d = o.optJSONArray("data") ?: JSONArray()
+    for (i in 0 until d.length()) {
+        val x = d.getJSONObject(i)
+        val n = x.optString("value").toDoubleOrNull() ?: continue
+        when (x.optString("name")) { "temp" -> v["Température"] = nombre(n) + " °C"; "humidity" -> v["Humidité"] = nombre(n) + " %" }
     }
-    return if (ok) Action(type, cible, valeur) else null
+    if (v.isEmpty()) null
+    else Fiche(Source.TELLDUS, "capteur-" + o.optString("id"), o.optString("name").trim().ifEmpty { "Sans nom" }, mesures = v.keys.map { Mesurable(it, it) }) to v
 }
 
-/** Execute une demande : la maison d'abord, puis le lapin parle, puis ce qui le ferait taire (radio, danse, dodo). */
-object Executeur {
-    private val APRES = setOf("radio", "danse", "dodo", "info")
+fun nombre(n: Double): String = "%.1f".format(java.util.Locale.FRANCE, n).removeSuffix(",0")
 
-    fun catalogue() = Catalogue(
-        (Stockage.favoris + Stockage.toutesRadios).distinctBy { it.code }.take(150),
-        DANSES.map { it.nom }, if (Extension.TELLDUS.active) Stockage.appareils.filter { it.voix } else emptyList()
+/** API de Tuya pour les particuliers (clef creee sur tuya.ai). Les deux lettres apres « sk- » donnent la region du compte. */
+object Tuya {
+    private val REGIONS = mapOf(
+        "AY" to "openapi.tuyacn.com", "AZ" to "openapi.tuyaus.com", "EU" to "openapi.tuyaeu.com", "IN" to "openapi.tuyain.com",
+        "UE" to "openapi-ueaz.tuyaus.com", "WE" to "openapi-weaz.tuyaeu.com"
     )
 
-    /** Rend ce qui s'est passe, en clair. */
-    suspend fun jouer(c: Context, plan: Plan, cat: Catalogue): String {
-        val rates = mutableListOf<String>()
-        suspend fun une(a: Action) {
-            val r = executer(c, a, cat)
-            if (!r.ok) rates += if (r.code == -1) r.corps else r.erreur
+    private suspend fun appel(chemin: String, corps: JSONObject? = null): Reponse = withContext(Dispatchers.IO) {
+        val clef = Stockage.jetonMaison(Source.TUYA)
+        if (clef.isEmpty()) return@withContext Reponse(-1, "Saisis ta clef Tuya dans l'onglet Lapin")
+        val hote = REGIONS[clef.removePrefix("sk-").take(2)] ?: return@withContext Reponse(-1, "Clef Tuya non reconnue : elle commence par sk-")
+        val r = http("https://$hote/v1.0/end-user/$chemin", mapOf("Authorization" to "Bearer $clef"), corps)
+        when {
+            r.ok -> erreurTuya(r.corps)?.let { Reponse(-1, it) } ?: r
+            r.code == 0 -> Reponse(-1, "Pas de réponse de Tuya : vérifie Internet")
+            r.code == 401 || r.code == 403 -> Reponse(-1, "Clef Tuya refusée")
+            r.code == 429 -> Reponse(-1, "Trop de demandes à Tuya : attends un peu")
+            else -> Reponse(-1, "Tuya : erreur ${r.code}")
         }
-        val (apres, avant) = plan.actions.partition { it.type in APRES }
-        avant.forEach { une(it) }
-        val phrase = when {
-            rates.isNotEmpty() -> "Je n'ai pas réussi. " + rates.first()
-            plan.refuses > 0 && plan.actions.isEmpty() -> "Je n'ai pas le droit de faire ça."
-            else -> plan.dire
-        }
-        var compte = if (phrase.isEmpty()) "" else "Réponse : $phrase"
-        if (phrase.isNotEmpty()) {
-            val d = Terrier.dire(phrase)
-            if (!d.ok) compte += "\nPas dite : " + if (d.code == -1) d.corps else d.erreur
-            else if (apres.isNotEmpty()) Terrier.attendreSilence()
-        }
-        val dejaRates = rates.size
-        apres.forEach { une(it) }
-        if (rates.size > dejaRates) compte += "\nEchec : " + rates.drop(dejaRates).joinToString()
-        val faites = plan.actions.size - rates.size
-        return (compte + if (plan.actions.isEmpty()) "" else "\nActions réussies : $faites sur ${plan.actions.size}").trim()
     }
 
-    private suspend fun executer(c: Context, a: Action, cat: Catalogue): Reponse = when (a.type) {
-        "volume" -> Terrier.volume(a.valeur)
-        "dodo" -> Terrier.dormir(true)
-        "reveil" -> Terrier.dormir(false)
-        "radio_stop" -> { ArretRadio.dans(c, 0); Terrier.arreterRadio() }
-        "eteindre_lumieres" -> Terrier.eteindreVentre()
-        "lumieres" -> Terrier.lumieres(listOf("top", "left", "middle", "right", "bottom").associateWith { a.cible }, 600)
-        "veilleuse" -> Terrier.veilleuse(a.cible != "off", a.cible, 3)
-        "info" -> Terrier.maintenant(a.cible, INFOS.getValue(a.cible))
-        "danse" -> Terrier.danser(DANSES.first { it.nom == a.cible })
-        "radio" -> cat.radios.first { it.code == a.cible }.let { s -> Terrier.radio(s).also { if (it.ok) ArretRadio.dans(c, Stockage.dureeRadio) } }
-        "appareil" -> Telldus.commander(cat.appareils.first { it.id == a.cible }, a.ordre!!, a.valeur)
-        else -> Reponse(-1, "Action inconnue")
+    suspend fun lister(): Pair<Reponse, List<Fiche>> {
+        val r = appel("devices/all")
+        if (!r.ok) return r to emptyList()
+        val a = JSONObject(r.corps).optJSONObject("result")?.optJSONArray("devices") ?: JSONArray()
+        val fiches = mutableListOf<Fiche>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            Terrier.etape.value = "Tuya : appareil ${i + 1} sur ${a.length()}"
+            val m = appel("devices/${o.optString("device_id")}/model")
+            if (m.ok) fiches += lireTuya(o.optString("device_id"), o.optString("name").trim().ifEmpty { "Sans nom" }, m.corps)
+            else if (m.corps.startsWith("Trop")) { Terrier.etape.value = null; return m to emptyList() }
+        }
+        Terrier.etape.value = null
+        return r to fiches
     }
+
+    /** Etat d'un appareil : en ligne ou non, et ses reglages. */
+    private suspend fun etat(f: Fiche): Pair<Reponse, JSONObject?> =
+        appel("devices/${f.id.substringBefore('#')}/detail").let { it to if (it.ok) JSONObject(it.corps).optJSONObject("result") else null }
+
+    suspend fun mesures(f: Fiche): Map<String, String>? {
+        val e = etat(f).second ?: return null
+        if (!e.optBoolean("online", true)) return mapOf("Etat" to "hors ligne")
+        return lireMesures(f, e.optJSONObject("properties") ?: JSONObject())
+    }
+
+    /** Tuya dit « recu », pas « fait » : l'etat est relu avant d'annoncer une reussite. */
+    suspend fun commander(f: Fiche, o: Ordre, valeur: Int, mode: String): Reponse {
+        val (r0, e) = etat(f)
+        if (e == null) return if (r0.ok) Reponse(-1, "appareil introuvable chez Tuya") else r0
+        if (!e.optBoolean("online", true)) return Reponse(-1, "${f.nom} est hors ligne")
+        val p = proprietes(f, o, valeur, mode) ?: return Reponse(-1, "ordre impossible pour ${f.nom}")
+        val r = appel("devices/${f.id.substringBefore('#')}/shadow/properties/issue", JSONObject().put("properties", p.toString()))
+        if (!r.ok) return r
+        repeat(3) {
+            delay(1500)
+            val x = etat(f).second?.optJSONObject("properties") ?: return@repeat
+            if (p.keys().asSequence().all { k -> !x.has(k) || x.get(k).toString() == p.get(k).toString() }) return r
+        }
+        return Reponse(-1, "ordre envoyé à ${f.nom}, mais il ne le confirme pas")
+    }
+}
+
+fun erreurTuya(s: String): String? = try {
+    val o = JSONObject(s)
+    if (o.optBoolean("success", true)) null
+    else when (o.optInt("code")) { 1010 -> "Clef Tuya refusée ou expirée"; else -> "Tuya : ${o.optString("msg").ifEmpty { "erreur " + o.optInt("code") }}" }
+} catch (e: Exception) {
+    "Tuya : réponse illisible"
+}
+
+/** Reglages a envoyer. Choisir un mode allume aussi l'appareil : eteint, il l'ignorerait. */
+fun proprietes(f: Fiche, o: Ordre, valeur: Int, mode: String): JSONObject? {
+    val j = JSONObject()
+    val b = f.bornes[o]
+    when (o) {
+        Ordre.ALLUMER, Ordre.ETEINDRE -> j.put(f.codes[Ordre.ALLUMER] ?: return null, o == Ordre.ALLUMER)
+        Ordre.MODE -> { if (mode !in f.modes) return null; f.codes[Ordre.ALLUMER]?.let { j.put(it, true) }; j.put(f.codes[o] ?: return null, mode) }
+        Ordre.VARIER -> { b ?: return null; f.codes[Ordre.ALLUMER]?.let { j.put(it, true) }; j.put(f.codes[o] ?: return null, b.first + (b.second - b.first) * valeur.coerceIn(0, 100) / 100) }
+        Ordre.TEMPERATURE -> { b ?: return null; val v = (valeur * 10.0.pow(b.third)).roundToInt(); if (v !in b.first..b.second) return null; j.put(f.codes[o] ?: return null, v) }
+        Ordre.MONTER -> j.put(f.codes[o] ?: return null, "open")
+        Ordre.DESCENDRE -> j.put(f.codes[o] ?: return null, "close")
+        Ordre.ARRETER -> j.put(f.codes[o] ?: return null, "stop")
+    }
+    return j
+}
+
+/** Le « modele » Tuya d'un appareil devient une fiche, ou plusieurs s'il a plusieurs interrupteurs, ou aucune s'il n'offre rien d'utile. */
+fun lireTuya(id: String, nom: String, s: String): List<Fiche> {
+    val props = try {
+        val r = JSONObject(s).let { it.optJSONObject("result") ?: it }
+        val m = r.optString("model").let { if (it.startsWith("{")) JSONObject(it) else r }
+        val sv = m.optJSONArray("services") ?: JSONArray()
+        (0 until sv.length()).flatMap { i -> sv.getJSONObject(i).optJSONArray("properties").let { a -> (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) } } }
+    } catch (e: Exception) {
+        return emptyList()
+    }.associateBy { it.optString("code") }
+    fun type(c: String) = props[c]?.optJSONObject("typeSpec")
+    fun reglable(c: String) = props[c]?.optString("accessMode")?.contains("w") == true
+    fun borne(c: String) = type(c)!!.let { Triple(it.optInt("min"), it.optInt("max", 100), it.optInt("scale")) }
+
+    val mesures = listOf(
+        Triple("temp_current", "Température", " °C"), Triple("va_temperature", "Température", " °C"), Triple("humidity_value", "Humidité", " %"), Triple("va_humidity", "Humidité", " %"),
+        Triple("cur_power", "Puissance", " W"), Triple("watersensor_state", "Eau", ""), Triple("doorcontact_state", "Ouverture", ""), Triple("battery_percentage", "Pile", " %"), Triple("battery_state", "Pile", "")
+    ).filter { it.first in props }.distinctBy { it.second }.map { Mesurable(it.first, it.second, type(it.first)?.optInt("scale") ?: 0, it.third) }
+
+    val inters = props.keys.filter { Regex("switch|switch_led|switch_\\d+").matches(it) && reglable(it) && type(it)?.optString("type") == "bool" }.sorted()
+    if (inters.size > 1) return inters.map { c ->
+        Fiche(Source.TUYA, "$id#$c", "$nom ${c.substringAfterLast('_')}", listOf(Ordre.ALLUMER, Ordre.ETEINDRE), mapOf(Ordre.ALLUMER to c))
+    }
+    val ordres = mutableListOf<Ordre>()
+    val codes = mutableMapOf<Ordre, String>()
+    val bornes = mutableMapOf<Ordre, Triple<Int, Int, Int>>()
+    var modes = emptyList<String>()
+    inters.firstOrNull()?.let { ordres += listOf(Ordre.ALLUMER, Ordre.ETEINDRE); codes[Ordre.ALLUMER] = it }
+    listOf("bright_value_v2", "bright_value").firstOrNull { reglable(it) }?.let { ordres += Ordre.VARIER; codes[Ordre.VARIER] = it; bornes[Ordre.VARIER] = borne(it) }
+    if (reglable("temp_set")) {
+        val r = type("mode")?.optJSONArray("range")
+        if (r != null && reglable("mode")) { modes = (0 until r.length()).map { r.getString(it) }; ordres += Ordre.MODE; codes[Ordre.MODE] = "mode" }
+        ordres += Ordre.TEMPERATURE; codes[Ordre.TEMPERATURE] = "temp_set"; bornes[Ordre.TEMPERATURE] = borne("temp_set")
+    }
+    if (reglable("control") && type("control")?.optJSONArray("range")?.toString()?.contains("open") == true)
+        for (o in listOf(Ordre.MONTER, Ordre.DESCENDRE, Ordre.ARRETER)) { ordres += o; codes[o] = "control" }
+    return if (ordres.isEmpty() && mesures.none { it.nom != "Pile" }) emptyList() else listOf(Fiche(Source.TUYA, id, nom, ordres, codes, modes, bornes, mesures))
+}
+
+private val ETATS = mapOf("high" to "bonne", "middle" to "moyenne", "low" to "faible", "alarm" to "fuite détectée", "normal" to "rien à signaler", "true" to "ouvert", "false" to "fermé")
+
+fun lireMesures(f: Fiche, p: JSONObject): Map<String, String> = f.mesures.filter { p.has(it.code) }.associate { m ->
+    val n = p.optDouble(m.code)
+    m.nom to if (n.isNaN()) (ETATS[p.optString(m.code)] ?: p.optString(m.code)) else nombre(n / 10.0.pow(m.echelle)) + m.unite
+}
+
+/** Dernieres valeurs lues, par fiche. */
+object Capteurs {
+    val valeurs = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
+    var quand = 0L
+        private set
+
+    /** Lit les capteurs demandes ; une lecture de moins d'une minute est reutilisee, sauf si l'utilisateur insiste. Rend l'erreur, ou null. */
+    suspend fun lire(fiches: List<Fiche>, insister: Boolean = false): String? {
+        if (!insister && System.currentTimeMillis() - quand < 60_000 && fiches.all { it.cle in valeurs.value }) return null
+        val lues = mutableMapOf<String, Map<String, String>>()
+        var erreur: String? = null
+        if (fiches.any { it.source == Source.TELLDUS }) Telldus.mesures()?.let { lues += it } ?: run { erreur = "Capteurs Telldus illisibles pour l'instant" }
+        for (f in fiches.filter { it.source == Source.TUYA }) Tuya.mesures(f)?.let { lues[f.cle] = it } ?: run { erreur = "Certains capteurs Tuya sont illisibles pour l'instant" }
+        valeurs.value = valeurs.value - fiches.map { it.cle }.toSet() + lues
+        if (lues.isNotEmpty()) quand = System.currentTimeMillis()
+        return erreur
+    }
+}
+
+// ---- garder les fiches dans le telephone
+
+fun ecrireFiches(l: List<Fiche>): String = JSONArray().apply {
+    l.forEach { f ->
+        put(JSONObject().put("source", f.source.name).put("id", f.id).put("nom", f.nom).put("ordres", JSONArray(f.ordres.map { it.name }))
+            .put("codes", JSONObject().apply { f.codes.forEach { (o, c) -> put(o.name, c) } }).put("modes", JSONArray(f.modes))
+            .put("bornes", JSONObject().apply { f.bornes.forEach { (o, b) -> put(o.name, JSONArray(listOf(b.first, b.second, b.third))) } })
+            .put("mesures", JSONArray().apply { f.mesures.forEach { put(JSONArray(listOf(it.code, it.nom, it.echelle, it.unite))) } })
+            .put("dire", f.dire).put("enregistree", f.enregistree).put("confirmer", f.confirmer).put("inverse", f.inverse).put("temperature", f.temperature))
+    }
+}.toString()
+
+fun lireFiches(s: String): List<Fiche> = try {
+    val a = JSONArray(s)
+    fun textes(x: JSONArray) = (0 until x.length()).map { x.getString(it) }
+    (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+        val codes = o.getJSONObject("codes")
+        val bornes = o.getJSONObject("bornes")
+        val mes = o.getJSONArray("mesures")
+        Fiche(Source.valueOf(o.getString("source")), o.getString("id"), o.getString("nom"), textes(o.getJSONArray("ordres")).map { Ordre.valueOf(it) },
+            codes.keys().asSequence().associate { Ordre.valueOf(it) to codes.getString(it) }, textes(o.getJSONArray("modes")),
+            bornes.keys().asSequence().associate { k -> bornes.getJSONArray(k).let { Ordre.valueOf(k) to Triple(it.getInt(0), it.getInt(1), it.getInt(2)) } },
+            (0 until mes.length()).map { i -> mes.getJSONArray(i).let { Mesurable(it.getString(0), it.getString(1), it.getInt(2), it.getString(3)) } },
+            o.getString("dire"), o.getBoolean("enregistree"), o.getBoolean("confirmer"), o.getBoolean("inverse"), o.getBoolean("temperature"))
+    }
+} catch (e: Exception) {
+    emptyList()
 }

@@ -92,18 +92,18 @@ object Stockage {
     fun extension(e: Extension): Boolean = p.getBoolean("ext_${e.name}", when (e) {
         Extension.TELLDUS -> p.contains("telldus")
         Extension.TASKER -> p.contains("clef_tasker")
-        Extension.LIBRE -> false
+        Extension.TUYA, Extension.LIBRE -> false
     })
 
     fun activerExtension(e: Extension, v: Boolean) = p.edit().putBoolean("ext_${e.name}", v).apply()
 
-    var jetonTelldus: String
-        get() = p.getString("telldus", "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
-        set(v) = p.edit().putString("telldus", if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()
+    fun jetonMaison(s: Source): String = p.getString(s.name.lowercase(), "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
 
-    var appareils: List<Appareil>
-        get() = lireAppareils(p.getString("appareils", "{}").orEmpty())
-        set(v) = p.edit().putString("appareils", ecrireAppareils(v)).apply()
+    fun garderJetonMaison(s: Source, v: String) = p.edit().putString(s.name.lowercase(), if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()
+
+    var fiches: List<Fiche>
+        get() = lireFiches(p.getString("fiches", "[]").orEmpty())
+        set(v) = p.edit().putString("fiches", ecrireFiches(v)).remove("appareils").apply()
 
     var signal: Signal
         get() = Signal.entries.firstOrNull { it.name == p.getString("signal", "") } ?: Signal.VOIX
