@@ -210,6 +210,8 @@ fun EcranAccueil(p: Pilote) = Page {
         }
     }
 
+    ParlerAuLapin(p)
+
     Annonce(p) { texte = it }
 
     Carte("Actions rapides") {
@@ -250,6 +252,31 @@ internal fun FenetreMaj(p: Pilote, v: NouvelleVersion, telecharger: () -> Unit) 
         confirmButton = { Button(onClick = telecharger, enabled = pr == null) { Text("Télécharger") } },
         dismissButton = { TextButton(onClick = { p.plusTard() }, enabled = pr == null) { Text("Plus tard") } }
     )
+}
+
+/** Le lapin ecoute par son micro, puis on montre ce qu'il a entendu et repondu. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ParlerAuLapin(p: Pilote) = Carte("Parler au lapin") {
+    var reponse by rememberSaveable { mutableStateOf("") }
+    var secondes by rememberSaveable { mutableIntStateOf(8) }
+    Text("Touche « Ecoute-moi », attends le signal du lapin, puis parle près de lui.", style = MaterialTheme.typography.bodyMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(5, 8, 12).forEach { s -> FilterChip(secondes == s, { secondes = s }, { Text("$s s") }) }
+    }
+    Button(enabled = !p.occupe, onClick = {
+        reponse = ""
+        p.faire {
+            if (!p.pret) { reponse = "Saisis d'abord ton jeton dans l'onglet Lapin"; return@faire }
+            p.occupe = true
+            try { reponse = lireEcoute(Terrier.ecouter(secondes)) } finally { p.occupe = false }
+            p.journal = Stockage.journal()
+        }
+    }) {
+        Icon(painterResource(R.drawable.ic_micro), null, Modifier.size(20.dp))
+        Text("Ecoute-moi", Modifier.padding(start = 8.dp))
+    }
+    if (reponse.isNotEmpty()) SelectionContainer { Text(reponse, fontWeight = FontWeight.Bold) }
 }
 
 /** Annonce redigee : le texte arrive dans « Faire parler », ou il se relit avant d'etre dit. */
@@ -642,6 +669,60 @@ private fun ReglagesNuit(p: Pilote) = Carte("Nuit du lapin") {
     }
 }
 
+/** Ce que fait chaque appui sur la tete, regle directement sur le Terrier. */
+@Composable
+private fun BoutonsTete(p: Pilote) = Carte("Boutons de la tête") {
+    var gestes by remember { mutableStateOf<Map<String, Geste>?>(null) }
+    var ia by remember { mutableStateOf<Boolean?>(null) }
+    var change by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { if (p.pret) { gestes = Terrier.gestes(); ia = Terrier.iaTerrier() } }
+    GESTES.forEach { (k, nom) ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(nom, fontWeight = FontWeight.Bold)
+                Text(gestes?.let { nomGeste(it[k]) } ?: "non lu", style = MaterialTheme.typography.bodyMedium)
+            }
+            TextButton(onClick = { change = k }, enabled = gestes != null && !p.occupe) { Text("Changer") }
+        }
+    }
+    if (gestes == null) TextButton(onClick = {
+        p.faire { gestes = Terrier.gestes(); ia = Terrier.iaTerrier(); if (gestes == null) p.messages.showSnackbar("Lecture impossible : vérifie le jeton et Internet") }
+    }) { Text("Lire les réglages") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("L'IA du Terrier répond", fontWeight = FontWeight.Bold)
+            Text("Quand tu parles au lapin. Sa clef se règle sur le site du Terrier.", style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(ia == true, { v -> p.lancer { Terrier.reglerIaTerrier(v).also { if (it.ok) ia = v } } },
+            Modifier.padding(start = 8.dp).semantics { contentDescription = "L'IA du Terrier répond" }, enabled = ia != null && !p.occupe)
+    }
+    change?.let { k ->
+        ChoixGeste(GESTES.getValue(k), gestes?.get(k), Stockage.favoris.filter { it.cle.isNotEmpty() }, { change = null }) { g ->
+            change = null
+            p.lancer("Réglé : ${nomGeste(g)}") { Terrier.reglerGeste(k, g).also { if (it.ok) gestes = gestes.orEmpty() + (k to g) } }
+        }
+    }
+}
+
+@Composable
+internal fun ChoixGeste(titre: String, actuel: Geste?, radios: List<Station>, fermer: () -> Unit, choisir: (Geste) -> Unit) = AlertDialog(
+    onDismissRequest = fermer,
+    title = { Text(titre) },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Aujourd'hui : ${nomGeste(actuel)}")
+            if (actuel?.type == "webhook") Text("Garde une copie de son adresse : un autre choix l'effacera.", fontWeight = FontWeight.Bold)
+            (ACTIONS_TETE.keys.map { Geste(it) } + radios.map { Geste("radio", it.cle) } + Geste("")).forEach { g ->
+                TextButton(onClick = { choisir(g) }, Modifier.fillMaxWidth()) {
+                    Text(if (g.type == "radio") "Radio " + radios.first { it.cle == g.station }.nom else if (g.type.isEmpty()) "Ne rien faire" else nomGeste(g), Modifier.fillMaxWidth())
+                }
+            }
+        }
+    },
+    confirmButton = {},
+    dismissButton = { TextButton(onClick = fermer) { Text("Annuler") } }
+)
+
 /** Pour les curieux : n'importe quelle commande de l'API du Terrier. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -730,12 +811,7 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
         )
     }
 
-    var reponse by remember { mutableStateOf("") }
-    Carte("Test du micro") {
-        Text("Appuie, attends le signal du lapin, puis parle pendant 5 secondes.", style = MaterialTheme.typography.bodyMedium)
-        Button(enabled = !p.occupe, onClick = { reponse = ""; p.lancer { Terrier.ecouter(5).also { reponse = lireEcoute(it) } } }) { Text("Ecouter par le lapin") }
-        if (reponse.isNotEmpty()) SelectionContainer { Text(reponse, style = MaterialTheme.typography.bodySmall) }
-    }
+    BoutonsTete(p)
 
     if (!BuildConfig.PLAY_STORE) {
         Carte("Mises à jour") {

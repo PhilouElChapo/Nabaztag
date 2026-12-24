@@ -194,8 +194,53 @@ object Terrier {
         if (oui) JSONObject().put("on", true).put("colour", couleur).put("level", niveau) else JSONObject().put("on", false)
     )
 
+    suspend fun gestes(): Map<String, Geste>? = appel("GET", lapin("/button")).let { if (it.ok) lireGestes(it.corps) else null }
+
+    /** type vide : le geste ne fait plus rien. */
+    suspend fun reglerGeste(geste: String, g: Geste): Reponse {
+        val nom = "${GESTES[geste]} : ${nomGeste(g)}"
+        if (g.type.isEmpty()) return appel("DELETE", lapin("/button/$geste")).also { Stockage.noter(if (it.ok) nom else "$nom : ${it.erreur}", it.ok) }
+        val j = JSONObject().put("gesture", geste).put("type", g.type)
+        if (g.station.isNotEmpty()) j.put("station", g.station)
+        return commande(nom, "/button", j)
+    }
+
+    /** L'IA reglee sur le Terrier repond-elle quand on parle au lapin ? null : inconnu. */
+    suspend fun iaTerrier(): Boolean? = appel("GET", lapin("")).let { r ->
+        if (r.ok) try { JSONObject(r.corps).optJSONObject("config")?.opt("llm_enabled") as? Boolean } catch (e: Exception) { null } else null
+    }
+
+    suspend fun reglerIaTerrier(oui: Boolean) =
+        commande(if (oui) "IA du Terrier activée" else "IA du Terrier désactivée", "/config", JSONObject().put("llm_enabled", oui))
+
     /** Fait ecouter le lapin par son micro. La reponse brute sert a savoir si le Terrier rend la phrase entendue. */
     suspend fun ecouter(secondes: Int) = commande("Ecoute du micro, puis attente de la réponse", "/listen", JSONObject().put("seconds", secondes), 60_000)
+}
+
+data class Geste(val type: String, val station: String = "")
+
+/** Gestes sur la tete du lapin, dans l'ordre d'affichage. */
+val GESTES = linkedMapOf(
+    "click" to "Un appui", "double_click" to "Deux appuis", "long_click" to "Appui long", "double_long_click" to "Deux appuis longs"
+)
+
+/** Actions proposees ; les autres types du Terrier restent affiches tels quels s'ils y sont deja regles. */
+val ACTIONS_TETE = linkedMapOf(
+    "listen" to "M'écouter et répondre", "weather" to "Météo", "joke" to "Blague", "story" to "Histoire", "briefing" to "Point du jour",
+    "agenda" to "Agenda", "ephemeris" to "Fête du jour", "transport" to "Transports", "home_summary" to "Résumé de la maison"
+)
+
+fun nomGeste(g: Geste?): String = when (g?.type) {
+    null, "" -> "rien"
+    "radio" -> "Radio " + (Stockage.toutesRadios.firstOrNull { it.cle == g.station }?.nom ?: g.station)
+    "webhook" -> "Adresse web (webhook)"
+    "say" -> "Dire une phrase"
+    else -> ACTIONS_TETE[g.type] ?: g.type
+}
+
+fun lireGestes(s: String): Map<String, Geste> {
+    val o = chercher(s, "button_actions") as? JSONObject ?: return emptyMap()
+    return o.keys().asSequence().mapNotNull { k -> o.optJSONObject(k)?.let { k to Geste(it.optString("type"), it.optString("station")) } }.toMap()
 }
 
 /** Une choregraphie : ses pas en JSON (at, led + colour ou ear + position), null s'ils sont inconnus. */

@@ -185,6 +185,7 @@ class TestsTronques {
             "Ajouter un flux" to { AjoutStation({}) {} },
             "Fenêtre de mise à jour" to { Avec(null, true) { p -> FenetreMaj(p, p.nouvelle!!) {} } },
             "Fenêtre de mise à jour, téléchargement" to { Avec(null, true) { p -> p.progres = .42f; p.messageMaj = "Mise à jour impossible : téléchargement incomplet"; FenetreMaj(p, p.nouvelle!!) {} } },
+            "Choix d'un geste" to { ChoixGeste("Deux appuis longs", Geste("webhook"), stations.take(3), {}) {} },
             "Corps" to { Avec(null) { EcranCorps(it) } },
             "Lapin" to { Avec(null, true) { EcranLapin(it, Apparence.AUTO, rien) } },
             "Barre d'info" to { Avec(null) { p -> p.progres = .42f; BarreInfo(p) } },

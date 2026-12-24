@@ -43,6 +43,14 @@ class TestsLecture {
         assertEquals("Cannes", lireLieux("""{"results":[{"name":"Cannes","latitude":43.55,"longitude":7.01,"admin2":"Alpes-Maritimes","country":"France"}]}""").single().nom)
     }
 
+    @Test fun gestesDeLaTete() {
+        val g = lireGestes("""{"button_actions":{"click":{"type":"radio","station":"rtl2"},"long_click":{"type":"webhook","url":"https://exemple.fr"}},"gestures":["click"]}""")
+        assertEquals(Geste("radio", "rtl2"), g["click"])
+        assertEquals("Adresse web (webhook)", nomGeste(g["long_click"]))
+        assertEquals("rien", nomGeste(g["double_click"]))
+        assertEquals("M'écouter et répondre", nomGeste(Geste("listen")))
+    }
+
     @Test fun dansesEtRespiration() {
         val a = lireDanses("""{"choreographies":["Vague",{"name":"Arc"}],"steps":{"Vague":[{"at":2,"ear":"left","position":3}]}}""")
         assertEquals(listOf("Arc", "Vague"), a.map { it.nom })

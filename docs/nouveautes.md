@@ -1,5 +1,11 @@
 # Nouveautés de Nabaztag+
 
+## 0.1.5
+
+- Parler au lapin, sur l'accueil : il t'écoute, et l'appli montre ce qu'il a entendu et répondu.
+- Boutons de la tête : choisis ce que fait chaque appui, par exemple « M'écouter et répondre ».
+- Interrupteur pour que l'IA réglée sur le Terrier réponde quand tu parles au lapin.
+
 ## 0.1.4
 
 - Une nouvelle version s'annonce toute seule dans une fenêtre, à l'ouverture et à chaque retour dans l'appli, avec un bouton Télécharger.
