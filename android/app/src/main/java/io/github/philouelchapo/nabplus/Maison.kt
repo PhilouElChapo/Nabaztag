@@ -136,12 +136,12 @@ object Telldus {
     suspend fun lister(): Pair<Reponse, List<Fiche>> {
         val a = appel("devices/list?supportedMethods=" + Ordre.entries.sumOf { it.bit })
         if (!a.ok) return a to emptyList()
-        val c = appel("sensors/list?includeValues=1")
+        val c = appel("sensors/list?includeValues=1&includeScale=1")
         return c to lireTelldus(a.corps) + if (c.ok) lireCapteursTelldus(c.corps).map { it.first } else emptyList()
     }
 
     suspend fun mesures(): Map<String, Map<String, String>>? =
-        appel("sensors/list?includeValues=1").let { r -> if (r.ok) lireCapteursTelldus(r.corps).associate { it.first.cle to it.second } else null }
+        appel("sensors/list?includeValues=1&includeScale=1").let { r -> if (r.ok) lireCapteursTelldus(r.corps).associate { it.first.cle to it.second } else null }
 
     suspend fun commander(f: Fiche, o: Ordre, valeur: Int): Reponse =
         appel("device/${o.fonction}?id=" + URLEncoder.encode(f.id, "UTF-8") + if (o == Ordre.VARIER) "&level=${valeur.coerceIn(0, 100) * 255 / 100}" else "")
