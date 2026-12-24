@@ -4,8 +4,35 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - env: { A: "${{ secrets.TUYA_TOKEN }}", J: "${{ secrets.TELLDUS_TOKEN }}", C: "${{ secrets.API_Claude }}", G: "${{ secrets.API_Gemini }}" }
+      - env: { J: "${{ secrets.TOKEN_NABAZTAG }}" }
         run: |
-          python3 demande.py > /tmp/s.json 2>/tmp/err || tail -c 300 /tmp/err > /tmp/s.json
-          gzip -9 /tmp/s.json; openssl smime -encrypt -binary -aes256 -in /tmp/s.json.gz -outform DER cert.pem | base64 -w 900 | sed 's/^/CHIFFRE:/'
+          python3 - <<'PY'
+          import json,os,time,urllib.request,urllib.error
+          B="https://terrier.cyberloutre.fr/api"
+          def a(m,c,b=None):
+              q=urllib.request.Request(B+c,None if b is None else json.dumps(b).encode(),{"Authorization":"Bearer "+os.environ["J"].strip(),"Content-Type":"application/json"},method=m)
+              try:
+                  with urllib.request.urlopen(q,timeout=30) as r: return r.status,json.load(r)
+              except urllib.error.HTTPError as e: return e.code,{}
+              except Exception as e: return 0,{}
+          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:3000])
+          l=a("GET","/rabbits")[1]; l=l if isinstance(l,list) else l["rabbits"]; r="/rabbits/"+l[0]["mac"]
+          v=(a("GET",r)[1].get("config") or {}).get("volume"); dire("volume lu",isinstance(v,(int,float)))
+          if isinstance(v,(int,float)):
+              try:
+                  dire("volume zero",a("POST",r+"/volume",{"percent":0})[0]); time.sleep(3)
+                  for n in (1,2):
+                      t=time.time(); s=a("POST",r+"/speak",{"text":"Je t'écoute."})[0]; ps=round(time.time()-t,2); suite=[]; avant=None
+                      while time.time()-t<13:
+                          c,o=a("GET",r+"/state"); e=o.get("state") or {}
+                          x=[o.get("resource")]+[e.get(k) for k in ("sResource","sState","run","gBusyState","gStreamingState","gProcessingState")]
+                          if x!=avant: suite.append([round(time.time()-t,2),c]+x); avant=x
+                          time.sleep(.25)
+                      dire("essai %d"%n,{"parler":[s,ps],"changements":suite})
+              finally:
+                  for _ in range(4):
+                      s=a("POST",r+"/volume",{"percent":v})[0]
+                      if s==200: break
+                      time.sleep(3)
+                  time.sleep(2); dire("volume remis",[s,(a("GET",r)[1].get("config") or {}).get("volume")==v])
+          PY
