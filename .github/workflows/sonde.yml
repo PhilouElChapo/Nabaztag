@@ -4,35 +4,35 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
-      - env: { J: "${{ secrets.TOKEN_NABAZTAG }}" }
+      - env: { C: "${{ secrets.API_Claude }}", G: "${{ secrets.API_Gemini }}" }
         run: |
           python3 - <<'PY'
-          import json,os,time,urllib.request,urllib.error
-          B="https://terrier.cyberloutre.fr/api"
-          def a(m,c,b=None):
-              q=urllib.request.Request(B+c,None if b is None else json.dumps(b).encode(),{"Authorization":"Bearer "+os.environ["J"].strip(),"Content-Type":"application/json"},method=m)
+          import json,os,urllib.request,urllib.error
+          def post(u,h,b):
               try:
-                  with urllib.request.urlopen(q,timeout=30) as r: return r.status,json.load(r)
-              except urllib.error.HTTPError as e: return e.code,{}
-              except Exception as e: return 0,{}
-          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:3000])
-          l=a("GET","/rabbits")[1]; l=l if isinstance(l,list) else l["rabbits"]; r="/rabbits/"+l[0]["mac"]
-          v=(a("GET",r)[1].get("config") or {}).get("volume"); dire("volume lu",isinstance(v,(int,float)))
-          if isinstance(v,(int,float)):
-              try:
-                  dire("volume zero",a("POST",r+"/volume",{"percent":0})[0]); time.sleep(3)
-                  for n in (1,2):
-                      t=time.time(); s=a("POST",r+"/speak",{"text":"Je t'écoute."})[0]; ps=round(time.time()-t,2); suite=[]; avant=None
-                      while time.time()-t<13:
-                          c,o=a("GET",r+"/state"); e=o.get("state") or {}
-                          x=[o.get("resource")]+[e.get(k) for k in ("sResource","sState","run","gBusyState","gStreamingState","gProcessingState")]
-                          if x!=avant: suite.append([round(time.time()-t,2),c]+x); avant=x
-                          time.sleep(.25)
-                      dire("essai %d"%n,{"parler":[s,ps],"changements":suite})
-              finally:
-                  for _ in range(4):
-                      s=a("POST",r+"/volume",{"percent":v})[0]
-                      if s==200: break
-                      time.sleep(3)
-                  time.sleep(2); dire("volume remis",[s,(a("GET",r)[1].get("config") or {}).get("volume")==v])
+                  with urllib.request.urlopen(urllib.request.Request(u,json.dumps(b).encode(),{**h,"Content-Type":"application/json"}),timeout=60) as r: return json.load(r)
+              except urllib.error.HTTPError as e: return {"erreur":e.code}
+          P='''Tu es un lapin connecté Nabaztag, chaleureux et un peu espiègle. Quelqu'un te parle.
+          Nous sommes le vendredi 25 décembre 2026, 00:40.
+          AVANTIl t'a dit : « QUOI »
+          Réponds en français, en trois phrases au plus, chacune de 25 mots au plus, sans emoji, sans liste, sans guillemets. Si tu ne sais pas, dis-le simplement.
+          Tu peux aussi agir, uniquement avec ces actions :
+          {"type":"volume","valeur":0 à 100}, {"type":"dodo"}, {"type":"radio_stop"}, {"type":"radio","cible":"code"}. Codes des radios : FIP=FIP, rtl2=RTL2
+          Appareils de la maison : {"type":"appareil","cible":"numéro","ordre":"on|off|dim|up|down|stop|mode|temp","valeur":nombre pour dim (0 à 100) et temp,"mode":"code pour mode"}.
+          Entre « », ce que la personne dit pour chacun ; elle peut le dire autrement (« lumière salon », « la lampe du salon »).
+          1 = « chambre gauche » [on|off]
+          2 = « chambre droite » [on|off]
+          Si plusieurs appareils peuvent convenir, n'agis pas et demande lequel. N'agis que si on te le demande clairement. Réponds uniquement par ce JSON : {"dire":"ce que le lapin dit","attend":true ou false,"actions":[…]}. « attend » vaut true seulement si tu poses une question dont il te faut la réponse : le lapin réécoutera aussitôt. Sinon false, et ne finis pas par une question de politesse. Si une action échoue, l'appli le dira elle-même : écris « dire » comme si elle réussissait, en une phrase courte.'''
+          AV='''Juste avant, dans la même conversation :
+          - Il t'a dit : « allume la chambre ». Tu as répondu : « La lampe de gauche ou celle de droite ? ».
+          '''
+          for av,q in (("","allume la chambre"),(AV,"celle de gauche"),("","bonjour, c'est moi, comment vas-tu ?"),("","mets la radio"),("","raconte-moi une devinette")):
+              m=P.replace("AVANT",av).replace("QUOI",q)
+              c=post("https://api.anthropic.com/v1/messages",{"x-api-key":os.environ["C"].strip(),"anthropic-version":"2023-06-01"},{"model":"claude-haiku-5-5","max_tokens":1500,"messages":[{"role":"user","content":m}]})
+              g=post("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",{"x-goog-api-key":os.environ["G"].strip()},{"contents":[{"role":"user","parts":[{"text":m}]}]})
+              try: ct="".join(b.get("text","") for b in c["content"])
+              except Exception: ct=str(c)
+              try: gt="".join(x.get("text","") for x in g["candidates"][0]["content"]["parts"] if not x.get("thought"))
+              except Exception: gt=str(g)
+              print("::notice title=q::"+q+" || CLAUDE "+ct.replace("\n"," ")[:350]+" || GEMINI "+gt.replace("\n"," ")[:350])
           PY
