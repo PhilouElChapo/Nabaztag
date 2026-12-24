@@ -4,39 +4,25 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - env: { A: "${{ secrets.TUYA_TOKEN }}", J: "${{ secrets.TELLDUS_TOKEN }}" }
         run: |
-          python3 - <<'PY'
-          import json,os,collections,time,urllib.request,urllib.error
-          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:3000])
+          python3 - > /tmp/s.json <<'PY'
+          import json,os,urllib.request,urllib.error
           def lire(u,k):
               try:
-                  with urllib.request.urlopen(urllib.request.Request(u,headers={"Authorization":"Bearer "+k,"Accept":"application/json"}),timeout=30) as r: return r.status,json.load(r)
-              except urllib.error.HTTPError as e: return e.code,{}
-              except Exception as e: return 0,{"msg":type(e).__name__}
-          j=os.environ["J"].strip()
-          s,o=lire("https://pa-api.telldus.com/oauth2/sensors/list?includeValues=1&includeScale=1&includeUnit=1",j); l=o.get("sensor",[])
-          dire("telldus capteurs",[s,len(l),collections.Counter(str(d.get("name")) for x in l for d in x.get("data",[])),"valeurs lisibles",sum(1 for x in l for d in x.get("data",[]) if d.get("value") not in (None,"")),"recents 24h",sum(1 for x in l if time.time()-float(x.get("lastUpdated") or 0)<86400),sorted(l[0]) if l else [], sorted(l[0]["data"][0]) if l and l[0].get("data") else []])
-          k=os.environ["A"].strip(); dire("tuya clef",[bool(k),k.startswith("sk-")])
-          H={"AY":"openapi.tuyacn.com","EU":"openapi.tuyaeu.com","WE":"openapi-weaz.tuyaeu.com","AZ":"openapi.tuyaus.com","UE":"openapi-ueaz.tuyaus.com","IN":"openapi.tuyain.com"}.get(k[3:5])
-          dire("tuya region",H)
-          if H:
-              B="https://"+H+"/v1.0/end-user/"
-              s,o=lire(B+"devices/all",k); dire("tuya liste",[s,o.get("success"),o.get("code"),str(o.get("msg"))[:120]])
-              l=(o.get("result") or {}).get("devices",[])
-              c=collections.Counter((str(x.get("category")),str(x.get("category_name"))) for x in l); dire("tuya categories",[len(l),"en ligne",sum(bool(x.get("online")) for x in l),[[*a,n] for a,n in c.items()]])
-              s,o=lire(B+"homes/all",k); dire("tuya maisons",[s,len(((o.get("result") or {}).get("homes")) or [])])
-              vus={}
-              for x in sorted(l,key=lambda x:not x.get("online")):
-                  g=str(x.get("category"))
-                  if g in vus: continue
-                  vus[g]=1; i=x["device_id"]
-                  s,d=lire(B+"devices/"+i+"/detail",k); pr=(d.get("result") or {}).get("properties") or {}
-                  s2,m=lire(B+"devices/"+i+"/model",k)
-                  r=(m.get("result") or m); r=r.get("model",r) if isinstance(r,dict) else r
-                  try: r=json.loads(r) if isinstance(r,str) else r
-                  except Exception: r={}
-                  ps=[p for sv in (r.get("services") or []) for p in sv.get("properties",[])]
-                  dire("tuya "+g+" ("+str(x.get("category_name"))+")",{"en ligne":x.get("online"),"lus":sorted(pr),"http":[s,s2]})
-                  dire("modele "+g,[[p.get("code"),p.get("accessMode"),{a:b for a,b in (p.get("typeSpec") or {}).items() if a in("type","min","max","step","scale","unit","range")}] for p in ps])
+                  with urllib.request.urlopen(urllib.request.Request(u,headers={"Authorization":"Bearer "+k,"Accept":"application/json"}),timeout=30) as r: return json.load(r)
+              except urllib.error.HTTPError as e: return {"http":e.code}
+              except Exception as e: return {"http":type(e).__name__}
+          j=os.environ["J"].strip(); k=os.environ["A"].strip(); T="https://pa-api.telldus.com/oauth2/"; B="https://openapi.tuyaeu.com/v1.0/end-user/"
+          s={"tc":lire(T+"sensors/list?includeValues=1&includeScale=1&includeUnit=1",j),"td":lire(T+"devices/list?supportedMethods=919",j),"u":[],"maisons":lire(B+"homes/all",k)}
+          for x in (lire(B+"devices/all",k).get("result") or {}).get("devices",[]):
+              x["detail"]=(lire(B+"devices/"+x["device_id"]+"/detail",k).get("result") or {}).get("properties")
+              x["model"]=lire(B+"devices/"+x["device_id"]+"/model",k).get("result")
+              s["u"].append(x)
+          for h in ((s["maisons"].get("result") or {}).get("homes") or [])[:2]:
+              r=lire(B+"homes/"+str(h.get("home_id"))+"/rooms",k); s["pieces"]=r
+              s["dans"]={str(p.get("room_id")):lire(B+"homes/room/"+str(p.get("room_id"))+"/devices",k) for p in ((r.get("result") or {}).get("rooms") or [])}
+          print(json.dumps(s,ensure_ascii=False))
           PY
+          gzip -9 /tmp/s.json; openssl smime -encrypt -binary -aes256 -in /tmp/s.json.gz -outform DER cert.pem | base64 -w 900 | sed 's/^/CHIFFRE:/'
