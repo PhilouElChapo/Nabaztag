@@ -5,24 +5,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - env: { A: "${{ secrets.TUYA_TOKEN }}", J: "${{ secrets.TELLDUS_TOKEN }}" }
+      - env: { A: "${{ secrets.TUYA_TOKEN }}", J: "${{ secrets.TELLDUS_TOKEN }}", C: "${{ secrets.API_Claude }}", G: "${{ secrets.API_Gemini }}" }
         run: |
-          python3 - > /tmp/s.json <<'PY'
-          import json,os,urllib.request,urllib.error
-          def lire(u,k):
-              try:
-                  with urllib.request.urlopen(urllib.request.Request(u,headers={"Authorization":"Bearer "+k,"Accept":"application/json"}),timeout=30) as r: return json.load(r)
-              except urllib.error.HTTPError as e: return {"http":e.code}
-              except Exception as e: return {"http":type(e).__name__}
-          j=os.environ["J"].strip(); k=os.environ["A"].strip(); T="https://pa-api.telldus.com/oauth2/"; B="https://openapi.tuyaeu.com/v1.0/end-user/"
-          s={"tc":lire(T+"sensors/list?includeValues=1&includeScale=1&includeUnit=1",j),"td":lire(T+"devices/list?supportedMethods=919",j),"u":[],"maisons":lire(B+"homes/all",k)}
-          for x in (lire(B+"devices/all",k).get("result") or {}).get("devices",[]):
-              x["detail"]=(lire(B+"devices/"+x["device_id"]+"/detail",k).get("result") or {}).get("properties")
-              x["model"]=lire(B+"devices/"+x["device_id"]+"/model",k).get("result")
-              s["u"].append(x)
-          for h in ((s["maisons"].get("result") or {}).get("homes") or [])[:2]:
-              r=lire(B+"homes/"+str(h.get("home_id"))+"/rooms",k); s["pieces"]=r
-              s["dans"]={str(p.get("room_id")):lire(B+"homes/room/"+str(p.get("room_id"))+"/devices",k) for p in ((r.get("result") or {}).get("rooms") or [])}
-          print(json.dumps(s,ensure_ascii=False))
-          PY
+          python3 demande.py > /tmp/s.json 2>/tmp/err || tail -c 300 /tmp/err > /tmp/s.json
           gzip -9 /tmp/s.json; openssl smime -encrypt -binary -aes256 -in /tmp/s.json.gz -outform DER cert.pem | base64 -w 900 | sed 's/^/CHIFFRE:/'
