@@ -4,23 +4,30 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
-      - env: { J: "${{ secrets.TELLDUS_TOKEN }}", T: "${{ secrets.API_Tuya }}" }
+      - env: { C: "${{ secrets.API_Claude }}", G: "${{ secrets.API_Gemini }}", T: "${{ secrets.TELLDUS_TOKEN }}" }
         run: |
           python3 - <<'PY'
           import json,os,urllib.request,urllib.error
-          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:900])
-          def a(u,j):
-              q=urllib.request.Request(u,headers={"Authorization":"Bearer "+j,"User-Agent":"NabaztagPlus"})
+          def post(u,h,b):
               try:
-                  with urllib.request.urlopen(q,timeout=30) as r: return r.status,json.load(r)
-              except urllib.error.HTTPError as e: return e.code,"refus"
-              except Exception as e: return 0,type(e).__name__
-          j=os.environ["J"].strip(); t=os.environ["T"].strip()
-          dire("secrets",{"telldus":bool(j),"tuya":bool(t)})
-          if j:
-              B="https://pa-api.telldus.com/oauth2/"
-              s,o=a(B+"devices/list?supportedMethods=1023",j); dire("liste",s)
-              if isinstance(o,dict):
-                  l=o.get("device",[]); dire("appareils",{"nombre":len(l),"champs":sorted(l[0]) if l else [],"avec salon":sum("salon" in str(x.get("name","")).lower() for x in l),"types":sorted({str(x.get("type")) for x in l}),"methodes":sorted({str(x.get("methods")) for x in l}),"id":type(l[0].get("id")).__name__ if l else ""})
-              dire("info sans id",a(B+"device/info",j)[0]); dire("turnOn sans id",a(B+"device/turnOn",j))
+                  with urllib.request.urlopen(urllib.request.Request(u,json.dumps(b).encode(),{**h,"Content-Type":"application/json"}),timeout=60) as r: return json.load(r)
+              except urllib.error.HTTPError as e: return {"erreur":e.code}
+          P='''Tu es un lapin connecté Nabaztag, chaleureux et un peu espiègle. Quelqu'un te parle.
+          Nous sommes le jeudi 24 décembre 2026, 12:20.
+          Il t'a dit : « %s »
+          Réponds en français, en trois phrases au plus, chacune de 25 mots au plus, sans emoji, sans liste, sans guillemets. Si tu ne sais pas, dis-le simplement.
+          Tu peux aussi agir, uniquement avec ces actions :
+          {"type":"volume","valeur":0 à 100}, {"type":"dodo"}, {"type":"reveil"}, {"type":"radio_stop"}, {"type":"eteindre_lumieres"},{"type":"lumieres","cible":"#rrggbb"} pour les lumières du lapin lui-même,{"type":"veilleuse","cible":"red|yellow|green|cyan|blue|violet|white|off"},{"type":"info","cible":"weather|joke|story|news|horoscope|time|compliment|nameday"} (météo, blague, histoire, actualités, horoscope, heure, compliment, fête du jour),{"type":"danse","cible":"Arc-en-ciel|Bienvenue|Vague"}, {"type":"radio","cible":"code"}. Codes des radios : FIP=FIP, rtl2=RTL2, France Musique=France Musique
+          Appareils de la maison : {"type":"appareil","cible":"numéro","ordre":"…","valeur":0 à 100 seulement pour dim}. 12=Salon lampe [on|off|dim]; 14=Chambre gauche [on|off]; 15=Chambre droite [on|off]
+          Si plusieurs appareils peuvent convenir, n'agis pas et demande lequel. N'agis que si on te le demande clairement. Réponds uniquement par ce JSON : {"dire":"ce que le lapin dit","actions":[…]}. Si une action échoue, l'appli le dira elle-même : écris « dire » comme si elle réussissait, en une phrase courte.'''
+          for q in ("allume la lumière du salon","mets le salon à trente pour cent et lance FIP","allume la lampe de la chambre","comment vas-tu ?","ouvre le portail"):
+              m=P%q
+              c=post("https://api.anthropic.com/v1/messages",{"x-api-key":os.environ["C"].strip(),"anthropic-version":"2023-06-01"},{"model":"claude-haiku-5-5","max_tokens":1500,"messages":[{"role":"user","content":m}]})
+              g=post("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",{"x-goog-api-key":os.environ["G"].strip()},{"contents":[{"role":"user","parts":[{"text":m}]}]})
+              try: ct="".join(b.get("text","") for b in c["content"])
+              except Exception: ct=str(c)
+              try: gt="".join(x.get("text","") for x in g["candidates"][0]["content"]["parts"] if not x.get("thought"))
+              except Exception: gt=str(g)
+              print("::notice title=q::"+q+" || CLAUDE "+ct.replace("\n"," ")[:400]+" || GEMINI "+gt.replace("\n"," ")[:400])
+          print("::notice title=t::telldus present",bool(os.environ["T"].strip()))
           PY
