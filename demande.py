@@ -16,7 +16,7 @@ for x in http(TB+"devices/list?supportedMethods=915",T).get("device",[]):
     if d: F.append((d,'on' if re.match('allume|éteins',d) else 'on=ouvrir|off=fermer' if 'volet' in d else 'on|off'))
 M='mode parmi hot=confort,eco=éco,cold=hors gel,comfortable1=confort -1,comfortable2=confort -2,auto=programme'
 cap=[]
-for x in http(TB+"sensors/list?includeValues=1",T).get("sensor",[]): cap.append(f"« température {x['name'].lower()} » température {x['data'][0]['value'].replace('.',',')} °C")
+for x in http(TB+"sensors/list?includeValues=1&includeScale=1",T).get("sensor",[]): cap.append(f"« température {x['name'].lower()} » température {x['data'][0]['value'].replace('.',',')} °C")
 for x in (http(B+"devices/all",K).get("result") or {}).get("devices",[]):
     d=prop(x['name'])
     if d and x['category'] in('wk','cz','kg'): F.append((d,'on|off|'+M if x['category']=='wk' else 'on|off'))
