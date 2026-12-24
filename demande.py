@@ -44,5 +44,5 @@ def g(m):
     r=http("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",{"x-goog-api-key":E("G")},{"contents":[{"role":"user","parts":[{"text":m}]}]})
     try: return "".join(x.get("text","") for x in r["candidates"][0]["content"]["parts"] if not x.get("thought"))
     except Exception: return str(r)
-def un(q): t=time.time(); a=c(P%q); t1=time.time(); b=g(P%q); return q,round(t1-t,1),a,round(time.time()-t1,1),b
+def un(q): t=time.time(); a=c(P.replace('%s',q,1)); t1=time.time(); b=g(P.replace('%s',q,1)); return q,round(t1-t,1),a,round(time.time()-t1,1),b
 with cf.ThreadPoolExecutor(3) as x: print(json.dumps({"app":app,"r":list(x.map(un,Q))},ensure_ascii=False))
