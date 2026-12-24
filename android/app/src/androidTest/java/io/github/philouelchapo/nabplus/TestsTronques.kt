@@ -151,6 +151,11 @@ class TestsTronques {
         ecran = contenu; version++
         attendre()
         verifier(nom)
+        // quelques ecrans gardes en image : un essai vert ne dit pas si c'est beau
+        val image = listOf("Maison", "Fiche d'un radiateur", "Fiche d'un volet", "Confirmation").indexOfFirst { nom.startsWith("$it (") }
+        val cadre = if ("paysage" in nom) "p" else "t"
+        val teinte = if ("sombre" in nom) "s" else "c"
+        if (image >= 0) shell("screencap -p /sdcard/nab_$image$cadre$teinte.png")
         // le bas des ecrans qui defilent
         val d = regle.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)).fetchSemanticsNodes(atLeastOneRootRequired = false)
         if (d.isNotEmpty()) repeat(3) {
@@ -216,7 +221,7 @@ class TestsTronques {
                     for ((nom, c) in ecrans) montrer("$nom ($s)", c)
                     // l'appli entiere, avec sa barre du bas
                     montrer("Appli ($s)") { Appli(Apparence.AUTO) {} }
-                    for (o in listOf("Accueil", "Radio", "Corps", "Lapin")) {
+                    for (o in listOf("Accueil", "Radio", "Corps", "Maison", "Lapin")) {
                         val n = regle.onAllNodes(SemanticsMatcher("onglet $o") { etiquette(it) == o && it.config.getOrNull(SemanticsProperties.Role) == androidx.compose.ui.semantics.Role.Tab })
                         n[0].performClick(); attendre(); verifier("Appli, onglet $o ($s)")
                     }

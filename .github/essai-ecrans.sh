@@ -7,6 +7,7 @@ mkdir -p captures
 adb shell settings put global hide_error_dialogs 1   # l'accueil d'Android se fige parfois sur ce telephone simule
 adb logcat -c
 (cd android && timeout 25m gradle --no-daemon connectedGithubDebugAndroidTest > essais.log 2>&1); r=$?
+for f in $(adb shell ls /sdcard/ | tr -d "\r" | grep "^nab_"); do adb pull -q "/sdcard/$f" captures/ >/dev/null 2>&1 || true; done
 adb logcat -d -s NabTronque:* | sed 's/^.*NabTronque: //' | tee tronques.txt | tail -5
 if [ $r -ne 0 ]; then
   grep -v 'beginning of' tronques.txt | head -40 | while IFS= read -r l; do echo "::error title=Rien de coupe::$l"; done
