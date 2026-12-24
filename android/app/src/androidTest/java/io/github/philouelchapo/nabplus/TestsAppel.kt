@@ -52,4 +52,29 @@ class TestsAppel {
         assertTrue(oui.await())
         Confirmation.visible = false
     }
+
+    /** Rien ne part vers la maison sans un oui, et une demande groupee ne pose qu'une question. */
+    @Test fun rienSansOui() = kotlinx.coroutines.runBlocking {
+        Stockage.ouvrir(c)
+        Stockage.toujoursConfirmer = true
+        val f = Fiche(Source.TELLDUS, "1", "Lampe", listOf(Ordre.ALLUMER, Ordre.ETEINDRE), dire = "lampe", enregistree = true)
+        val cat = Catalogue(emptyList(), emptyList(), listOf(f, f.copy(id = "2", nom = "Volet")))
+        val a = Action("appareil", "1", -1, Ordre.ALLUMER)
+        assertTrue(Executeur.executer(c, a, cat).corps.contains("annulé"))
+        Confirmation.visible = true
+        Stockage.viderJournal()
+        val r = async(kotlinx.coroutines.Dispatchers.Default) { Executeur.jouer(c, Plan("C'est fait", listOf(a, a.copy(cible = "2")), 0), cat) }
+        while (Confirmation.attente.value == null) kotlinx.coroutines.delay(20)
+        val q = Confirmation.attente.value!!
+        assertTrue(q.quoi, q.quoi == "Lampe : allumer\nVolet : ouvrir")
+        Confirmation.repondre(q.id, false)
+        assertTrue(r.await(), "je ne fais rien" in r.await())
+        val j = Stockage.journal().map { it.quoi }
+        assertTrue("un ordre est parti sans accord : $j", j.none { it.startsWith("Lampe : allumer") && "non confirmé" !in it })
+        Stockage.toujoursConfirmer = false
+        assertTrue("fiche sans confirmation : l'ordre part", !Executeur.executer(c, a, cat).corps.contains("annulé"))
+        assertTrue("fiche avec confirmation : il est retenu", Executeur.executer(c, a, cat.copy(appareils = listOf(f.copy(confirmer = true)))).corps.contains("annulé"))
+        Stockage.toujoursConfirmer = true
+        Confirmation.visible = false
+    }
 }

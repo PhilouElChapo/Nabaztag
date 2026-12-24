@@ -199,7 +199,7 @@ class TestsTronques {
             "Maison" to { Avec(null) { EcranMaison(it) } },
             "Fiche d'un radiateur" to { Avec(null) { FicheOuverte(it, radiateur, listOf(radiateur, volet.copy(dire = radiateur.dire)), {}) {} } },
             "Fiche d'un volet" to { Avec(null) { FicheOuverte(it, volet, listOf(volet), {}) {} } },
-            "Confirmation" to { FenetreConfirmation("Portail : ouvrir") {} },
+            "Confirmation" to { FenetreConfirmation((1..12).joinToString("\n") { "Radiateur chambre $it : hors gel" }) {} },
             "Choix d'un geste" to { ChoixGeste("Deux appuis longs", Geste("webhook"), stations.take(3), {}) {} },
             "Corps" to { Avec(null) { EcranCorps(it) } },
             "Lapin" to { Avec(null, true) { EcranLapin(it, Apparence.AUTO, rien) } },

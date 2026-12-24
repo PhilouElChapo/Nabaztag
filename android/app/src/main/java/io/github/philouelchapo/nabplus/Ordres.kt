@@ -111,12 +111,18 @@ object Executeur {
     /** Rend ce qui s'est passe, en clair. */
     suspend fun jouer(c: Context, plan: Plan, cat: Catalogue): String {
         val rates = mutableListOf<String>()
+        var confirme = false
         suspend fun une(a: Action) {
-            val r = executer(c, a, cat)
+            val r = executer(c, a, cat, confirme)
             if (!r.ok) rates += if (r.code == -1) r.corps else r.erreur
         }
         val (apres, avant) = plan.actions.partition { it.type in APRES }
-        if (avant.any { it.type == "appareil" && cat.appareils[it.cible.toInt() - 1].confirmer }) Terrier.dire("Confirme sur ton téléphone.")
+        // une seule question pour toute la demande : « tous les radiateurs » n'en pose pas douze
+        val sensibles = avant.filter { aConfirmer(it, cat) }
+        if (sensibles.isNotEmpty()) {
+            Terrier.dire("Confirme sur ton téléphone.")
+            confirme = Confirmation.demander(c, sensibles.joinToString("\n") { intitule(it, cat) })
+        }
         avant.forEach { une(it) }
         val phrase = when {
             rates.isNotEmpty() && rates.all { it == ANNULE } -> "D'accord, je ne fais rien."
@@ -137,7 +143,24 @@ object Executeur {
         return (compte + if (plan.actions.isEmpty()) "" else "\nActions réussies : $faites sur ${plan.actions.size}").trim()
     }
 
-    suspend fun executer(c: Context, a: Action, cat: Catalogue): Reponse = when (a.type) {
+    private fun fiche(a: Action, cat: Catalogue) = cat.appareils[a.cible.toInt() - 1]
+
+    fun aConfirmer(a: Action, cat: Catalogue) = a.type == "appareil" && (Stockage.toujoursConfirmer || fiche(a, cat).confirmer)
+
+    private fun intitule(a: Action, cat: Catalogue): String = fiche(a, cat).let { f ->
+        f.nom + " : " + when (a.ordre) {
+            Ordre.MODE -> nomMode(a.mode, f.modes)
+            Ordre.VARIER -> "${a.valeur} %"
+            Ordre.TEMPERATURE -> "${a.valeur} degrés"
+            else -> {
+                val ferme = (a.ordre == Ordre.ETEINDRE) != f.inverse
+                if (f.volet && !f.bouton) (if (ferme) "fermer" else "ouvrir") else if (f.bouton) f.dire else a.ordre!!.texte.lowercase()
+            }
+        }
+    }
+
+    /** confirme : l'utilisateur vient de dire oui. Sans cela, un ordre a confirmer ne part jamais, d'ou qu'il vienne. */
+    suspend fun executer(c: Context, a: Action, cat: Catalogue, confirme: Boolean = false): Reponse = when (a.type) {
         "volume" -> Terrier.volume(a.valeur)
         "dodo" -> Terrier.dormir(true)
         "reveil" -> Terrier.dormir(false)
@@ -149,10 +172,7 @@ object Executeur {
         "info" -> Terrier.maintenant(a.cible, INFOS.getValue(a.cible))
         "danse" -> Terrier.danser(DANSES.first { it.nom == a.cible })
         "radio" -> cat.radios.first { it.code == a.cible }.let { s -> Terrier.radio(s).also { if (it.ok) ArretRadio.dans(c, Stockage.dureeRadio) } }
-        "appareil" -> cat.appareils[a.cible.toInt() - 1].let { f ->
-            val quoi = f.nom + " : " + if (a.ordre == Ordre.MODE) nomMode(a.mode, f.modes) else a.ordre!!.texte.lowercase()
-            if (f.confirmer && !Confirmation.demander(c, quoi)) Reponse(-1, ANNULE) else Maison.commander(f, a.ordre!!, a.valeur, a.mode)
-        }
+        "appareil" -> if (aConfirmer(a, cat) && !confirme) Reponse(-1, ANNULE) else Maison.commander(fiche(a, cat), a.ordre!!, a.valeur, a.mode)
         else -> Reponse(-1, "Action inconnue")
     }
 

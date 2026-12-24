@@ -461,9 +461,10 @@ fun EcranCorps(p: Pilote) = Page {
         }
         panne()?.let { Alerte(it) }
     }
+    Respiration(p)
     Danses(p)
     Lumieres(p)
-    Respiration(p)
+    Veilleuse(p)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -558,21 +559,27 @@ private fun Lumieres(p: Pilote) = Carte("Lumières") {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Respiration(p: Pilote) = Carte("Veilleuse et repos") {
+private fun Respiration(p: Pilote) = Carte("Respiration") {
+    var choix by rememberSaveable { mutableStateOf(Stockage.respiration.ifEmpty { "violet" }) }
+    val teinte = COULEURS_VENTRE.first { it.first == choix }
+    Text("La couleur du lapin quand il ne fait rien. Elle reste réglée jusqu'au prochain changement.", style = MaterialTheme.typography.bodyMedium)
+    Palette(teinte.third, COULEURS_VENTRE.map { it.second to it.third }) { t -> choix = COULEURS_VENTRE.first { it.third == t }.first }
+    Button(onClick = { p.lancer("Le lapin respire en ${teinte.second.lowercase()}") { Terrier.respiration(choix) } }) { Text("Appliquer : ${teinte.second.lowercase()}") }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Veilleuse(p: Pilote) = Carte("Veilleuse") {
     var niveau by rememberSaveable { mutableFloatStateOf(3f) }
     var teinte by rememberSaveable { mutableStateOf(COULEURS_VENTRE[0].third) }
     val nom = COULEURS_VENTRE.first { it.third == teinte }
-    Text("Le lapin connaît sept couleurs pour ces deux réglages.", style = MaterialTheme.typography.bodyMedium)
     Palette(teinte, COULEURS_VENTRE.map { it.second to it.third }) { teinte = it }
-    Text("Couleur choisie : ${nom.second}", fontWeight = FontWeight.Bold)
-    Text("Force de la veilleuse : ${niveau.roundToInt()} sur 5")
+    Text("Couleur : ${nom.second.lowercase()}, force ${niveau.roundToInt()} sur 5")
     Slider(niveau, { niveau = it }, valueRange = 1f..5f, steps = 3)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { p.lancer("Veilleuse allumée") { Terrier.veilleuse(true, nom.first, niveau.roundToInt()) } }) { Text("Allumer la veilleuse") }
-        OutlinedButton(onClick = { p.lancer("Veilleuse éteinte") { Terrier.veilleuse(false, "", 0) } }) { Text("L'éteindre") }
-        FilledTonalButton(onClick = { p.lancer("Le lapin respire en ${nom.second.lowercase()}") { Terrier.respiration(nom.first) } }) { Text("Respirer dans cette couleur") }
+        Button(onClick = { p.lancer("Veilleuse allumée") { Terrier.veilleuse(true, nom.first, niveau.roundToInt()) } }) { Text("Allumer") }
+        OutlinedButton(onClick = { p.lancer("Veilleuse éteinte") { Terrier.veilleuse(false, "", 0) } }) { Text("Eteindre") }
     }
-    Text("La veilleuse reste allumée. La respiration est la petite lumière du lapin au repos.", style = MaterialTheme.typography.bodySmall)
 }
 
 // ------------------------------------------------------------------ Lapin, reglages, journal

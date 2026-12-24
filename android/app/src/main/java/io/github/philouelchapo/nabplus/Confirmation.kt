@@ -38,13 +38,13 @@ object Confirmation {
         try {
             if (!visible) {
                 if (!permise(c)) {
-                    Stockage.noter("$quoi : confirmation impossible, notifications refusées", false)
+                    Stockage.noter("${quoi.replace("\n", ", ")} : confirmation impossible, notifications refusées", false)
                     return@withLock false
                 }
                 nm.createNotificationChannel(NotificationChannel(CANAL, "Confirmations", NotificationManager.IMPORTANCE_HIGH))
                 nm.notify(NOTE, note(c, d, delai))
             }
-            (withTimeoutOrNull(delai) { d.reponse.await() } ?: false).also { if (!it) Stockage.noter("$quoi : non confirmé", false) }
+            (withTimeoutOrNull(delai) { d.reponse.await() } ?: false).also { if (!it) Stockage.noter("${quoi.replace("\n", ", ")} : non confirmé", false) }
         } finally {
             attente.value = null
             nm.cancel(NOTE)
@@ -64,7 +64,7 @@ object Confirmation {
             return b.build()
         }
         val ouvrir = PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(c, CANAL).setSmallIcon(R.drawable.ic_maison).setContentTitle("Le lapin demande : tu confirmes ?").setContentText(d.quoi)
+        return Notification.Builder(c, CANAL).setSmallIcon(R.drawable.ic_maison).setContentTitle("Le lapin demande : tu confirmes ?").setContentText(d.quoi.replace("\n", ", ")).setStyle(Notification.BigTextStyle().bigText(d.quoi))
             .setContentIntent(ouvrir).setTimeoutAfter(delai).setAutoCancel(false).setVisibility(Notification.VISIBILITY_PRIVATE)
             .addAction(bouton("Oui", true)).addAction(bouton("Non", false)).build()
     }

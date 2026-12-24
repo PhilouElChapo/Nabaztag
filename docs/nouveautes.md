@@ -1,5 +1,12 @@
 # Nouveautés de Nabaztag+
 
+## 0.1.8
+
+- Aucun appareil de la maison ne bouge sans ton oui : c'est le réglage de départ, à changer dans l'onglet Maison.
+- Une seule question pour une demande groupée, comme « tous les radiateurs en éco ».
+- Respiration : sa propre carte dans l'onglet Corps, avec la couleur et un bouton Appliquer.
+- Volets : les boutons d'essai disent Ouvrir et Fermer.
+
 ## 0.1.7
 
 - Nouvel onglet Maison : un tableau « Appareil, Je dis » déjà rempli de propositions, à corriger puis à enregistrer.

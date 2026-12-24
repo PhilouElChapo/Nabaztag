@@ -179,6 +179,7 @@ object Terrier {
     }
 
     suspend fun respiration(couleur: String) = commande("Respiration : $couleur", "/breath", JSONObject().put("colour", couleur))
+        .also { if (it.ok) Stockage.respiration = couleur }
 
     suspend fun danses(): Pair<Reponse, List<Danse>> =
         appel("GET", lapin("/choreographies")).let { it to if (it.ok) lireDanses(it.corps) else emptyList() }

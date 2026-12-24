@@ -59,6 +59,18 @@ fun EcranMaison(p: Pilote) = Page {
     var choix by rememberSaveable { mutableStateOf(Tri.TOUS) }
     fun garder(l: List<Fiche>) { toutes = l; Stockage.fiches = l }
 
+    val c = LocalContext.current
+    var toujours by remember { mutableStateOf(Stockage.toujoursConfirmer) }
+    var permise by remember { mutableStateOf(Confirmation.permise(c)) }
+    val autoriser = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permise = it }
+    Carte("Confirmation") {
+        Choix("Toujours demander", if (toujours) "Aucun appareil ne bouge sans ton oui" else "Seulement pour les appareils où tu l'as choisi", toujours) { toujours = it; Stockage.toujoursConfirmer = it }
+        if (!permise && Build.VERSION.SDK_INT >= 33) {
+            Text("Appli fermée, la question arrive par une notification. Sans autorisation, l'ordre est annulé.", style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = { autoriser.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Autoriser les notifications") }
+        }
+    }
+
     TableauCapteurs(p, fiches.filter { f -> f.mesures.any { it.nom != "Puissance" && it.nom != "Pile" } })
 
     Carte("Mes appareils") {
@@ -97,7 +109,7 @@ fun EcranMaison(p: Pilote) = Page {
                         when (tri(f)) {
                             Tri.IGNORES -> Text("ignoré", style = MaterialTheme.typography.bodySmall)
                             Tri.PROPOSES -> { Text(f.dire, style = MaterialTheme.typography.bodyMedium); Text("proposé", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) }
-                            else -> { Text(f.dire, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold); if (f.confirmer) Text("avec confirmation", style = MaterialTheme.typography.bodySmall) }
+                            else -> { Text(f.dire, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold); if (f.confirmer && !toujours) Text("avec confirmation", style = MaterialTheme.typography.bodySmall) }
                         }
                     }
                 }
@@ -177,7 +189,7 @@ internal fun FicheOuverte(p: Pilote, f: Fiche, toutes: List<Fiche>, fermer: () -
                 Text(if (n.dire.isBlank()) "Vide : cet appareil sera ignoré." else "Pas besoin du mot exact : l'IA comprend les tournures proches.", style = MaterialTheme.typography.bodySmall)
                 if (double != null) Text("Déjà utilisé pour ${double.nom} : le lapin demandera lequel.", fontWeight = FontWeight.Bold)
                 if (!f.capteur) {
-                    Choix("Confirmation", "Demander oui ou non sur le téléphone", n.confirmer) { v ->
+                    Choix("Confirmation", if (Stockage.toujoursConfirmer) "Déjà demandée pour tous les appareils" else "Demander oui ou non sur le téléphone", n.confirmer) { v ->
                         n = n.copy(confirmer = v)
                         if (v && !Confirmation.permise(c) && Build.VERSION.SDK_INT >= 33) demande.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
@@ -186,7 +198,7 @@ internal fun FicheOuverte(p: Pilote, f: Fiche, toutes: List<Fiche>, fermer: () -
                     Text("Essayer maintenant")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         f.ordres.filter { it != Ordre.VARIER && it != Ordre.MODE && it != Ordre.TEMPERATURE }.forEach { o ->
-                            FilledTonalButton(onClick = { essayer(o) }) { Text(o.texte) }
+                            FilledTonalButton(onClick = { essayer(o) }) { Text(if (f.volet && o == Ordre.ALLUMER) (if (n.inverse) "Fermer" else "Ouvrir") else if (f.volet && o == Ordre.ETEINDRE) (if (n.inverse) "Ouvrir" else "Fermer") else o.texte) }
                         }
                         f.modes.forEach { m -> TextButton(onClick = { essayer(Ordre.MODE, m) }) { Text(nomMode(m, f.modes)) } }
                     }
@@ -204,7 +216,7 @@ internal fun FicheOuverte(p: Pilote, f: Fiche, toutes: List<Fiche>, fermer: () -
 internal fun FenetreConfirmation(quoi: String, repondre: (Boolean) -> Unit) = AlertDialog(
     onDismissRequest = { repondre(false) },
     title = { Text("Tu confirmes ?") },
-    text = { Text(quoi) },
+    text = { Text(quoi, Modifier.verticalScroll(rememberScrollState())) },
     confirmButton = { Button(onClick = { repondre(true) }) { Text("Oui") } },
     dismissButton = { TextButton(onClick = { repondre(false) }) { Text("Non") } }
 )

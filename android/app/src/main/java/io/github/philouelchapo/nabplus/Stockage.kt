@@ -105,6 +105,16 @@ object Stockage {
         get() = lireFiches(p.getString("fiches", "[]").orEmpty())
         set(v) = p.edit().putString("fiches", ecrireFiches(v)).remove("appareils").apply()
 
+    /** Vrai au depart : aucun appareil de la maison ne bouge sans un « oui » sur le telephone. */
+    var toujoursConfirmer: Boolean
+        get() = p.getBoolean("toujours_confirmer", true)
+        set(v) = p.edit().putBoolean("toujours_confirmer", v).apply()
+
+    /** Derniere couleur de respiration choisie ici, pour la montrer. */
+    var respiration: String
+        get() = p.getString("respiration", "").orEmpty()
+        set(v) = p.edit().putString("respiration", v).apply()
+
     var signal: Signal
         get() = Signal.entries.firstOrNull { it.name == p.getString("signal", "") } ?: Signal.VOIX
         set(v) = p.edit().putString("signal", v.name).apply()
