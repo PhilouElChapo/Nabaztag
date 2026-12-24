@@ -1,0 +1,25 @@
+name: Sonde
+on: { push: { branches: [sonde] } }
+jobs:
+  sonde:
+    runs-on: ubuntu-latest
+    steps:
+      - env: { J: "${{ secrets.TOKEN_NABAZTAG }}" }
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,urllib.error
+          B="https://terrier.cyberloutre.fr/api"
+          def a(m,c,b=None):
+              q=urllib.request.Request(B+c,None if b is None else json.dumps(b).encode(),{"Authorization":"Bearer "+os.environ["J"].strip(),"Content-Type":"application/json"},method=m)
+              try:
+                  with urllib.request.urlopen(q,timeout=30) as r: return r.status,json.load(r)
+              except urllib.error.HTTPError as e: return e.code,e.read().decode()[:900]
+              except Exception as e: return 0,type(e).__name__
+          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:1500])
+          l=a("GET","/rabbits")[1]; l=l if isinstance(l,list) else l["rabbits"]; r="/rabbits/"+l[0]["mac"]
+          c=a("GET",r)[1].get("config",{})
+          dire("ecoute",{k:c.get(k) for k in ("stt_provider","stt_model","stt_language","mic_privacy")}); dire("clef presente",bool(c.get("stt_key")))
+          dire("noms",[k for k in sorted(c) if not k.startswith(("alerts","bc_","clock","compliment","air_"))])
+          s,b=a("GET",r+"/button"); dire("gestes",[s,{g:[v.get("type"),sorted(v)] for g,v in b.get("button_actions",{}).items()},b.get("gestures")])
+          x=a("POST",r+"/button",{"gesture":"double_long_click","type":"zzz"}); dire("types refus",[x[0],x[1] if x[0]!=200 else "ACCEPTE"])
+          PY
