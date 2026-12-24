@@ -114,6 +114,16 @@ class TestsLecture {
         assertEquals(null, Executeur.lireTasker("respiration", "marron", c))
     }
 
+    @Test fun questionEtMemoire() {
+        val c = Catalogue(emptyList(), emptyList(), emptyList())
+        assertTrue(lirePlan("""{"dire":"Laquelle ?","attend":true,"actions":[]}""", c).attend)
+        assertTrue("une question sans « attend » compte quand même", lirePlan("""{"dire":"Laquelle ?","actions":[]}""", c).attend)
+        assertTrue(!lirePlan("""{"dire":"Tu sais quoi ? Bonne nuit.","attend":false,"actions":[]}""", c).attend)
+        assertTrue("plusRecente : 0.2.0 après 0.1.9", MiseAJour.plusRecente("0.2.0", "0.1.9"))
+        val t = consigneReponse("celle de gauche", "", "vendredi", null, "", 20, listOf("allume la chambre" to "Laquelle ?"))
+        assertTrue(t, "allume la chambre" in t && "Laquelle ?" in t && t.indexOf("Laquelle") < t.indexOf("celle de gauche"))
+    }
+
     @Test fun gestesDeLaTete() {
         val g = lireGestes("""{"button_actions":{"click":{"type":"radio","station":"rtl2"},"long_click":{"type":"webhook","url":"https://exemple.fr"}},"gestures":["click"]}""")
         assertEquals(Geste("radio", "rtl2"), g["click"])

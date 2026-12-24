@@ -7,7 +7,8 @@ import org.json.JSONObject
 /** Ce que l'IA a le droit de demander. cible : numero d'un appareil dans le catalogue, code d'une radio, couleur… */
 data class Action(val type: String, val cible: String = "", val valeur: Int = -1, val ordre: Ordre? = null, val mode: String = "")
 
-data class Plan(val dire: String, val actions: List<Action>, val refuses: Int)
+/** attend : le lapin a pose une question et doit reecouter. */
+data class Plan(val dire: String, val actions: List<Action>, val refuses: Int, val attend: Boolean = false)
 
 /** Code d'une radio pour l'IA : sa clef du Terrier, ou son nom si elle est reglee par adresse. */
 val Station.code: String get() = cle.ifEmpty { nom }
@@ -52,7 +53,8 @@ fun consignePlan(c: Catalogue, mesures: Map<String, Map<String, String>> = empty
         "« ${f.dire} » " + (mesures[f.cle]?.entries?.joinToString(", ") { it.key.lowercase() + " " + it.value } ?: "valeur non lue")
     } + "\n")
     append("Si plusieurs appareils peuvent convenir, n'agis pas et demande lequel. N'agis que si on te le demande clairement. ")
-    append("""Réponds uniquement par ce JSON : {"dire":"ce que le lapin dit","actions":[…]}. """)
+    append("""Réponds uniquement par ce JSON : {"dire":"ce que le lapin dit","attend":true ou false,"actions":[…]}. """)
+    append("« attend » vaut true seulement si tu poses une question dont il te faut la réponse : le lapin réécoutera aussitôt. Sinon false, et ne finis pas par une question de politesse. ")
     append("Si une action échoue, l'appli le dira elle-même : écris « dire » comme si elle réussissait, en une phrase courte.")
 }
 
@@ -62,7 +64,8 @@ fun lirePlan(s: String, c: Catalogue): Plan {
     val a = o.optJSONArray("actions") ?: JSONArray()
     val lues = (0 until a.length()).map { a.optJSONObject(it)?.let { x -> lireAction(x, c) } }
     val bonnes = lues.filterNotNull().take(30)
-    return Plan(o.optString("dire").trim(), bonnes, lues.size - bonnes.size)
+    val dire = o.optString("dire").trim()
+    return Plan(dire, bonnes, lues.size - bonnes.size, o.optBoolean("attend", dire.endsWith("?")))
 }
 
 private fun lireAction(x: JSONObject, c: Catalogue): Action? {

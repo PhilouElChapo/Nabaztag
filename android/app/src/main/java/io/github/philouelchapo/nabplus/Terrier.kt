@@ -98,13 +98,19 @@ object Terrier {
         return r
     }
 
-    /** Attend que le lapin ait fini de parler, douze secondes au plus. */
+    /**
+     * Rend la main des que le lapin se tait, quinze secondes au plus. Mesure sur un vrai lapin : il est « streaming » tant qu'il parle.
+     * S'il n'a pas encore commence, on lui laisse deux secondes pour le faire.
+     */
     suspend fun attendreSilence() {
-        delay(1500)
-        repeat(10) {
+        val depart = System.currentTimeMillis()
+        var parle = false
+        while (System.currentTimeMillis() - depart < 15_000) {
             val r = appel("GET", lapin("/state"), attente = 5_000)
-            if (!r.ok || chercher(r.corps, "resource") == "idle") return
-            delay(1000)
+            if (!r.ok) return
+            if (chercher(r.corps, "resource") != "idle") parle = true
+            else if (parle || System.currentTimeMillis() - depart > 2_000) return
+            delay(150)
         }
     }
 
@@ -226,7 +232,7 @@ object Terrier {
         commande(if (oui) "IA du Terrier activée" else "IA du Terrier désactivée", "/config", JSONObject().put("llm_enabled", oui))
 
     /** Fait ecouter le lapin par son micro. La reponse brute sert a savoir si le Terrier rend la phrase entendue. */
-    suspend fun ecouter(secondes: Int) = commande("Ecoute du micro, puis attente de la réponse", "/listen", JSONObject().put("seconds", secondes), 60_000)
+    suspend fun ecouter(secondes: Int) = commande("Parle maintenant : le lapin écoute", "/listen", JSONObject().put("seconds", secondes), 60_000)
 }
 
 data class Geste(val type: String, val station: String = "")
@@ -333,7 +339,7 @@ fun lireEcoute(r: Reponse): String {
     }
     val o = try { JSONObject(r.corps) } catch (e: Exception) { return r.corps }
     val entendu = o.optString("heard")
-    if (entendu.isEmpty()) return if (o.optString("reason") == "silence") "Le lapin n'a rien entendu : parle plus près, juste après le signal." else r.corps
+    if (entendu.isEmpty()) return if (o.optString("reason") == "silence") "Le lapin n'a rien entendu : parle plus près, dès que la lumière bleue s'allume." else r.corps
     return "Entendu : $entendu" + o.optString("answer").let { if (it.isEmpty()) "" else "\nRéponse : $it" }
 }
 

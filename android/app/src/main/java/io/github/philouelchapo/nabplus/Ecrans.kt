@@ -261,7 +261,7 @@ private fun ParlerAuLapin(p: Pilote) = Carte("Parler au lapin") {
     var reponse by rememberSaveable { mutableStateOf("") }
     var secondes by remember { mutableIntStateOf(Stockage.secondesEcoute) }
     var signal by remember { mutableStateOf(Stockage.signal) }
-    Text("Touche « Ecoute-moi », attends le signal, puis parle près du lapin. ${Stockage.ia.texte} répond avec ta clef.", style = MaterialTheme.typography.bodyMedium)
+    Text((if (signal == Signal.AUCUN) "Touche « Ecoute-moi », puis parle près du lapin." else "Touche « Ecoute-moi » et parle dès que le lapin devient bleu.") + " ${Stockage.ia.texte} répond avec ta clef. S'il te pose une question, il réécoute tout seul.", style = MaterialTheme.typography.bodyMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(5, 8, 12).forEach { s -> FilterChip(secondes == s, { secondes = s; Stockage.secondesEcoute = s }, { Text("$s s") }) }
     }

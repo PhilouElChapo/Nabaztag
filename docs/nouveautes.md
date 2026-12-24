@@ -1,5 +1,11 @@
 # Nouveautés de Nabaztag+
 
+## 0.2.0
+
+- Le lapin t'entend mieux : le micro s'ouvre dès qu'il a fini de parler, et la lumière bleue dit quand parler.
+- S'il n'a rien entendu, il te demande de répéter, une fois.
+- S'il te pose une question, il réécoute tout seul et se souvient de ce que vous venez de dire.
+
 ## 0.1.9
 
 - L'appli propose d'autoriser les notifications dès l'ouverture : c'est par elles que le lapin demande confirmation quand l'appli est fermée.
