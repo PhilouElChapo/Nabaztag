@@ -1,7 +1,5 @@
 package io.github.philouelchapo.nabplus
 
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -61,13 +59,13 @@ fun EcranMaison(p: Pilote) = Page {
 
     val c = LocalContext.current
     var toujours by remember { mutableStateOf(Stockage.toujoursConfirmer) }
-    var permise by remember { mutableStateOf(Confirmation.permise(c)) }
+    var permise by remember(reprises) { mutableStateOf(Confirmation.permise(c)) }
     val autoriser = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permise = it }
     Carte("Confirmation") {
         Choix("Toujours demander", if (toujours) "Aucun appareil ne bouge sans ton oui" else "Seulement pour les appareils où tu l'as choisi", toujours) { toujours = it; Stockage.toujoursConfirmer = it }
-        if (!permise && Build.VERSION.SDK_INT >= 33) {
+        if (!permise) {
             Text("Appli fermée, la question arrive par une notification. Sans autorisation, l'ordre est annulé.", style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = { autoriser.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Autoriser les notifications") }
+            Button(onClick = { Confirmation.autoriser(c) { autoriser.launch(it) } }) { Text("Autoriser les notifications") }
         }
     }
 
@@ -191,7 +189,7 @@ internal fun FicheOuverte(p: Pilote, f: Fiche, toutes: List<Fiche>, fermer: () -
                 if (!f.capteur) {
                     Choix("Confirmation", if (Stockage.toujoursConfirmer) "Déjà demandée pour tous les appareils" else "Demander oui ou non sur le téléphone", n.confirmer) { v ->
                         n = n.copy(confirmer = v)
-                        if (v && !Confirmation.permise(c) && Build.VERSION.SDK_INT >= 33) demande.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        if (v && !Confirmation.permise(c)) Confirmation.autoriser(c) { demande.launch(it) }
                     }
                     if (f.volet) Choix("Sens inversé", "Allumer ferme, éteindre ouvre", n.inverse) { n = n.copy(inverse = it) }
                     if (Ordre.TEMPERATURE in f.ordres) Choix("Température réglable", "A activer si l'appareil l'accepte vraiment", n.temperature) { n = n.copy(temperature = it) }

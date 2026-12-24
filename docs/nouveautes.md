@@ -1,5 +1,10 @@
 # Nouveautés de Nabaztag+
 
+## 0.1.9
+
+- L'appli propose d'autoriser les notifications dès l'ouverture : c'est par elles que le lapin demande confirmation quand l'appli est fermée.
+- Si Android ne repose plus la question, le bouton de l'onglet Maison ouvre directement les paramètres.
+
 ## 0.1.8
 
 - Aucun appareil de la maison ne bouge sans ton oui : c'est le réglage de départ, à changer dans l'onglet Maison.

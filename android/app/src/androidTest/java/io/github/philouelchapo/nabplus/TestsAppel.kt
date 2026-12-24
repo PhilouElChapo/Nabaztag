@@ -77,4 +77,24 @@ class TestsAppel {
         Stockage.toujoursConfirmer = true
         Confirmation.visible = false
     }
+
+    /** Appli fermee : une vraie notification, et ses deux boutons repondent. */
+    @Test fun notificationOuiNon() = kotlinx.coroutines.runBlocking {
+        Stockage.ouvrir(c)
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(c.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        val nm = c.getSystemService(android.app.NotificationManager::class.java)
+        Confirmation.visible = false
+        for ((bouton, attendu) in listOf("Oui" to true, "Non" to false)) {
+            val r = async(kotlinx.coroutines.Dispatchers.Default) { Confirmation.demander(c, "Lampe : allumer", 20_000) }
+            var n: android.app.Notification? = null
+            repeat(50) { if (n == null) { kotlinx.coroutines.delay(100); n = nm.activeNotifications.firstOrNull()?.notification } }
+            val note = n ?: throw AssertionError("aucune notification")
+            assertTrue("Lampe : allumer" in note.extras.getCharSequence("android.text").toString())
+            note.actions.first { it.title == bouton }.actionIntent.send()
+            assertTrue("$bouton devait rendre $attendu", r.await() == attendu)
+            kotlinx.coroutines.delay(500)
+            assertTrue("la notification reste affichée", nm.activeNotifications.isEmpty())
+        }
+    }
 }

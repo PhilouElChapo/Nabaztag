@@ -110,6 +110,11 @@ object Stockage {
         get() = p.getBoolean("toujours_confirmer", true)
         set(v) = p.edit().putBoolean("toujours_confirmer", v).apply()
 
+    /** Combien de fois l'autorisation des notifications a ete demandee. */
+    var notifDemandes: Int
+        get() = p.getInt("notif_demandes", 0)
+        set(v) = p.edit().putInt("notif_demandes", v).apply()
+
     /** Derniere couleur de respiration choisie ici, pour la montrer. */
     var respiration: String
         get() = p.getString("respiration", "").orEmpty()

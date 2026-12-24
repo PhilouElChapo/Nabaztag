@@ -31,6 +31,9 @@ if m:
   sleep 4
 }
 photo() { adb exec-out screencap -p > captures/$1.png; }
+photo 0-notifications
+toucher Allow      # la question d'Android, posee des l'ouverture
+adb shell dumpsys package $P | grep -q "POST_NOTIFICATIONS: granted=true" || { echo "::error title=Essai::la question des notifications n'est pas posee a l'ouverture"; r=1; }
 photo 1-lapin
 adb shell input swipe 500 1500 500 500 400; sleep 2; photo 2-lapin-suite
 monter() { adb shell input swipe 500 1800 500 500 500; sleep 2; }
@@ -46,4 +49,4 @@ if adb logcat -d -b crash | grep -A12 "$P" | head -20 | tee plantage.txt | grep 
 fi
 adb shell pidof $P >/dev/null || { echo "::error title=Essai::l'appli n'est plus ouverte"; exit 1; }
 [ $r -eq 0 ] || exit 1
-echo "::notice title=Essai::l'appli s'ouvre, 12 captures"
+echo "::notice title=Essai::l'appli s'ouvre, 13 captures"

@@ -4,6 +4,8 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -77,7 +79,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Compte les retours dans l'appli : a chacun, on relit l'etat du lapin et les mises a jour. */
-private var reprises by mutableIntStateOf(0)
+internal var reprises by mutableIntStateOf(0)
 
 /** Couleurs du fond d'ecran (Android 12 et plus), sinon le violet du logo. */
 @Composable
@@ -155,6 +157,10 @@ internal fun Appli(apparence: Apparence, choisirApparence: (Apparence) -> Unit) 
     var onglet by rememberSaveable { mutableIntStateOf(if (Stockage.jeton.isEmpty()) 3 else 0) }
 
     val c = LocalContext.current
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) p.faire { p.messages.showSnackbar("Sans notifications, le lapin ne pourra pas te demander confirmation quand l'appli est fermée") }
+    }
+    LaunchedEffect(Unit) { Confirmation.proposer(c) { notifications.launch(it) } }
     LaunchedEffect(reprises) { p.actualiser() }
     LaunchedEffect(reprises) {
         val v = p.nouvelle

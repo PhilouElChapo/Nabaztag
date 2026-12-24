@@ -180,6 +180,7 @@ class TestsTronques {
     @Test fun rienDeCoupe() {
         Stockage.ouvrir(instr.targetContext)
         val stations = List(30) { Station("Une station de radio au nom plutôt long $it", "s$it") }
+        Stockage.notifDemandes = 2               // sinon la question d'Android recouvre les ecrans a mesurer
         Extension.entries.forEach { it.active = true }
         val radiateur = Fiche(Source.TUYA, "1", "Radiateur chambre bleue", listOf(Ordre.ALLUMER, Ordre.ETEINDRE, Ordre.MODE, Ordre.TEMPERATURE), modes = listOf("hot", "eco", "cold", "comfortable1", "comfortable2", "auto"), dire = "radiateur chambre bleue")
         val volet = Fiche(Source.TELLDUS, "2", "Volet séjour", listOf(Ordre.ALLUMER, Ordre.ETEINDRE), dire = "volet séjour", enregistree = true, confirmer = true)

@@ -1,6 +1,7 @@
 package io.github.philouelchapo.nabplus
 
 import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,9 +9,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.provider.Settings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -28,8 +29,24 @@ object Confirmation {
     private const val NOTE = 41
     private val tour = Mutex()
 
-    fun permise(c: Context): Boolean =
-        Build.VERSION.SDK_INT < 33 || c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    fun permise(c: Context): Boolean = c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    /** Android ne pose plus la question apres deux refus (et jamais avant Android 13) : il faut alors passer par les parametres. */
+    fun autoriser(c: Context, poser: (String) -> Unit) {
+        val encorePossible = Build.VERSION.SDK_INT >= 33 &&
+            (Stockage.notifDemandes == 0 || (c as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true)
+        if (encorePossible) {
+            Stockage.notifDemandes++
+            poser(Manifest.permission.POST_NOTIFICATIONS)
+        } else c.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName))
+    }
+
+    /** A l'ouverture de l'appli : la question d'Android, deux ouvertures au plus, puis on n'insiste pas. */
+    fun proposer(c: Context, poser: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < 33 || permise(c) || Stockage.notifDemandes >= 2) return
+        Stockage.notifDemandes++
+        poser(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     suspend fun demander(c: Context, quoi: String, delai: Long = 60_000): Boolean = tour.withLock {
         val d = Demande(System.nanoTime(), quoi, CompletableDeferred())
