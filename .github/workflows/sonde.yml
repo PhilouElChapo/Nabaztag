@@ -4,30 +4,20 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
-      - env: { C: "${{ secrets.API_Claude }}", G: "${{ secrets.API_Gemini }}", T: "${{ secrets.TELLDUS_TOKEN }}" }
+      - env: { J: "${{ secrets.TELLDUS_TOKEN }}" }
         run: |
           python3 - <<'PY'
           import json,os,urllib.request,urllib.error
-          def post(u,h,b):
+          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:900])
+          def a(u):
+              q=urllib.request.Request("https://pa-api.telldus.com/oauth2/"+u,headers={"Authorization":"Bearer "+os.environ["J"].strip(),"Accept":"application/json"})
               try:
-                  with urllib.request.urlopen(urllib.request.Request(u,json.dumps(b).encode(),{**h,"Content-Type":"application/json"}),timeout=60) as r: return json.load(r)
-              except urllib.error.HTTPError as e: return {"erreur":e.code}
-          P='''Tu es un lapin connecté Nabaztag, chaleureux et un peu espiègle. Quelqu'un te parle.
-          Nous sommes le jeudi 24 décembre 2026, 12:20.
-          Il t'a dit : « %s »
-          Réponds en français, en trois phrases au plus, chacune de 25 mots au plus, sans emoji, sans liste, sans guillemets. Si tu ne sais pas, dis-le simplement.
-          Tu peux aussi agir, uniquement avec ces actions :
-          {"type":"volume","valeur":0 à 100}, {"type":"dodo"}, {"type":"reveil"}, {"type":"radio_stop"}, {"type":"eteindre_lumieres"},{"type":"lumieres","cible":"#rrggbb"} pour les lumières du lapin lui-même,{"type":"veilleuse","cible":"red|yellow|green|cyan|blue|violet|white|off"},{"type":"info","cible":"weather|joke|story|news|horoscope|time|compliment|nameday"} (météo, blague, histoire, actualités, horoscope, heure, compliment, fête du jour),{"type":"danse","cible":"Arc-en-ciel|Bienvenue|Vague"}, {"type":"radio","cible":"code"}. Codes des radios : FIP=FIP, rtl2=RTL2, France Musique=France Musique
-          Appareils de la maison : {"type":"appareil","cible":"numéro","ordre":"…","valeur":0 à 100 seulement pour dim}. 12=Salon lampe [on|off|dim]; 14=Chambre gauche [on|off]; 15=Chambre droite [on|off]
-          Si plusieurs appareils peuvent convenir, n'agis pas et demande lequel. N'agis que si on te le demande clairement. Réponds uniquement par ce JSON : {"dire":"ce que le lapin dit","actions":[…]}. Si une action échoue, l'appli le dira elle-même : écris « dire » comme si elle réussissait, en une phrase courte.'''
-          for q in ("allume la lumière du salon","mets le salon à trente pour cent et lance FIP","allume la lampe de la chambre","comment vas-tu ?","ouvre le portail"):
-              m=P%q
-              c=post("https://api.anthropic.com/v1/messages",{"x-api-key":os.environ["C"].strip(),"anthropic-version":"2023-06-01"},{"model":"claude-haiku-5-5","max_tokens":1500,"messages":[{"role":"user","content":m}]})
-              g=post("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",{"x-goog-api-key":os.environ["G"].strip()},{"contents":[{"role":"user","parts":[{"text":m}]}]})
-              try: ct="".join(b.get("text","") for b in c["content"])
-              except Exception: ct=str(c)
-              try: gt="".join(x.get("text","") for x in g["candidates"][0]["content"]["parts"] if not x.get("thought"))
-              except Exception: gt=str(g)
-              print("::notice title=q::"+q+" || CLAUDE "+ct.replace("\n"," ")[:400]+" || GEMINI "+gt.replace("\n"," ")[:400])
-          print("::notice title=t::telldus present",bool(os.environ["T"].strip()))
+                  with urllib.request.urlopen(q,timeout=30) as r: return r.status,json.load(r)
+              except urllib.error.HTTPError as e: return e.code,None
+              except Exception as e: return 0,type(e).__name__
+          s,o=a("devices/list?supportedMethods=915"); l=(o or {}).get("device",[]) if isinstance(o,dict) else []
+          dire("liste",[s,sorted(o) if isinstance(o,dict) else o])
+          b={"on":1,"off":2,"dim":16,"up":128,"down":256,"stop":512}
+          if l: dire("appareils",{"nombre":len(l),"champs":sorted(l[0]),"nom contient salon":sum("salon" in str(x.get("name","")).lower() for x in l),"types champ":{k:type(l[0].get(k)).__name__ for k in("id","name","methods")},"par ordre":{k:sum(1 for x in l if int(x.get("methods",0))&v) for k,v in b.items()}})
+          s,o=a("device/turnOn?id=0"); dire("commande sur un appareil inexistant",[s,str(o)[:200]])
           PY
