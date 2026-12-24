@@ -4,20 +4,27 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
-      - env: { J: "${{ secrets.TELLDUS_TOKEN }}" }
+      - env: { A: "${{ secrets.API_Tuya }}", B: "${{ secrets.TUYA_TOKEN }}", C: "${{ secrets.TUYA_API_KEY }}", D: "${{ secrets.TOKEN_TUYA }}", E: "${{ secrets.TUYA }}" }
         run: |
           python3 - <<'PY'
-          import json,os,urllib.request,urllib.error
-          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:900])
-          def a(u):
-              q=urllib.request.Request("https://pa-api.telldus.com/oauth2/"+u,headers={"Authorization":"Bearer "+os.environ["J"].strip(),"Accept":"application/json"})
-              try:
-                  with urllib.request.urlopen(q,timeout=30) as r: return r.status,json.load(r)
-              except urllib.error.HTTPError as e: return e.code,None
-              except Exception as e: return 0,type(e).__name__
-          s,o=a("devices/list?supportedMethods=915"); l=(o or {}).get("device",[]) if isinstance(o,dict) else []
-          dire("liste",[s,sorted(o) if isinstance(o,dict) else o])
-          b={"on":1,"off":2,"dim":16,"up":128,"down":256,"stop":512}
-          if l: dire("appareils",{"nombre":len(l),"champs":sorted(l[0]),"nom contient salon":sum("salon" in str(x.get("name","")).lower() for x in l),"types champ":{k:type(l[0].get(k)).__name__ for k in("id","name","methods")},"par ordre":{k:sum(1 for x in l if int(x.get("methods",0))&v) for k,v in b.items()}})
-          s,o=a("device/turnOn?id=0"); dire("commande sur un appareil inexistant",[s,str(o)[:200]])
+          import json,os,collections,urllib.request,urllib.error
+          def dire(t,x): print("::notice title="+t+"::"+t+" "+json.dumps(x,ensure_ascii=False)[:1500])
+          k=next((os.environ[x].strip() for x in "ABCDE" if os.environ[x].strip()),"")
+          dire("clef presente",bool(k))
+          if k:
+              h={"EU":"openapi.tuyaeu.com","WE":"openapi-weaz.tuyaeu.com","AZ":"openapi.tuyaus.com","UE":"openapi-ueaz.tuyaus.com"}.get(k[3:5])
+              dire("region reconnue",h)
+              def a(c):
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request("https://"+h+c,headers={"Authorization":"Bearer "+k}),timeout=30) as r: return r.status,json.load(r)
+                  except urllib.error.HTTPError as e: return e.code,{}
+              if h:
+                  s,o=a("/v1.0/end-user/devices/all"); dire("reponse",[s,o.get("success"),o.get("code"),str(o.get("msg"))[:100]])
+                  l=(o.get("result") or {}).get("devices",[])
+                  dire("categories",[len(l),collections.Counter(str(x.get("category")) for x in l),sum(bool(x.get("online")) for x in l)])
+                  vus=set()
+                  for x in l:
+                      if x.get("category") in vus: continue
+                      vus.add(x.get("category")); s,d=a("/v1.0/end-user/devices/"+x["device_id"]+"/detail")
+                      dire("reglages "+str(x.get("category")),sorted(((d.get("result") or {}).get("properties") or {})))
           PY
