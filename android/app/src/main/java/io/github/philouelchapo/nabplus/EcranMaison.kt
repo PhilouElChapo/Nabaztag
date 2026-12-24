@@ -216,7 +216,7 @@ internal fun FicheOuverte(p: Pilote, f: Fiche, toutes: List<Fiche>, fermer: () -
 internal fun FenetreConfirmation(quoi: String, repondre: (Boolean) -> Unit) = AlertDialog(
     onDismissRequest = { repondre(false) },
     title = { Text("Tu confirmes ?") },
-    text = { Text(quoi, Modifier.verticalScroll(rememberScrollState())) },
+    text = { Column(Modifier.verticalScroll(rememberScrollState())) { quoi.split("\n").forEach { Text(it) } } },
     confirmButton = { Button(onClick = { repondre(true) }) { Text("Oui") } },
     dismissButton = { TextButton(onClick = { repondre(false) }) { Text("Non") } }
 )
