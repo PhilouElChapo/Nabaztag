@@ -88,6 +88,15 @@ object Stockage {
 
     fun garderModeleIa(i: Ia, v: String) = p.edit().putString("modele_${i.name}", v.trim()).apply()
 
+    /** Deja reglee avant l'arrivee des extensions : elle reste active. */
+    fun extension(e: Extension): Boolean = p.getBoolean("ext_${e.name}", when (e) {
+        Extension.TELLDUS -> p.contains("telldus")
+        Extension.TASKER -> p.contains("clef_tasker")
+        Extension.LIBRE -> false
+    })
+
+    fun activerExtension(e: Extension, v: Boolean) = p.edit().putBoolean("ext_${e.name}", v).apply()
+
     var jetonTelldus: String
         get() = p.getString("telldus", "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
         set(v) = p.edit().putString("telldus", if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()

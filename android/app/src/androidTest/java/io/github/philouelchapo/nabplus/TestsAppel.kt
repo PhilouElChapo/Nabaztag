@@ -18,6 +18,9 @@ class TestsAppel {
 
     @Test fun clefExigee() {
         Stockage.ouvrir(c)
+        Extension.TASKER.active = false
+        assertTrue("extension éteinte : l'appel doit être refusé", appeler(Stockage.clefTasker).single().contains("refusé"))
+        Extension.TASKER.active = true
         assertTrue(appeler(null).toString(), appeler(null).single().contains("refusé"))
         assertTrue(appeler("fausse").single().contains("refusé"))
         val bon = appeler(Stockage.clefTasker)

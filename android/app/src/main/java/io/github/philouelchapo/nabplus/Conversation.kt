@@ -68,8 +68,8 @@ class Declencheur : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION) return
         Stockage.ouvrir(context)
-        if (intent.getStringExtra("clef") != Stockage.clefTasker) {
-            Stockage.noter("Appel de Tasker refusé : clef absente ou fausse", false)
+        if (!Extension.TASKER.active || intent.getStringExtra("clef") != Stockage.clefTasker) {
+            Stockage.noter("Appel de Tasker refusé : extension éteinte, clef absente ou fausse", false)
             return
         }
         val j = JobInfo.Builder(7, ComponentName(context, EcouteEnFond::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

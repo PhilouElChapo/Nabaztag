@@ -58,10 +58,11 @@ class TestsLecture {
         assertEquals("Device not found", erreurTelldus("""{"error":"Device not found"}"""))
         assertEquals(null, erreurTelldus("""{"status":"success"}"""))
 
-        val c = Catalogue(listOf(Station("FIP", "fip")), listOf("Vague"), listOf(l[1]))       // le portail n'est pas autorise
+        val c = Catalogue(listOf(Station("FIP", "fip"), Station("Ma radio", url = "https://exemple.fr/a.mp3")), listOf("Vague"), listOf(l[1]))       // le portail n'est pas autorise
         val bon = lirePlan("```json\n{\"dire\":\"C'est allumé.\",\"actions\":[{\"type\":\"appareil\",\"cible\":\"12\",\"ordre\":\"on\"},{\"type\":\"radio\",\"cible\":\"fip\"}]}\n```", c)
         assertEquals("C'est allumé.", bon.dire)
         assertEquals(listOf(Action("appareil", "12", -1, Ordre.ALLUMER), Action("radio", "fip")), bon.actions)
+        assertEquals("Ma radio", lirePlan("""{"dire":"","actions":[{"type":"radio","cible":"Ma radio"}]}""", c).actions.single().cible)
         for (x in listOf("""{"type":"appareil","cible":"9","ordre":"on"}""", """{"type":"appareil","cible":"12","ordre":"up"}""", """{"type":"appareil","cible":"12","ordre":"dim"}""",
             """{"type":"volume","valeur":300}""", """{"type":"radio","cible":"inconnue"}""", """{"type":"effacer"}""", """{"type":"lumieres","cible":"rouge"}""")) {
             val p = lirePlan("""{"dire":"ok","actions":[$x]}""", c)

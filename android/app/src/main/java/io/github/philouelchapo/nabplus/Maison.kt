@@ -7,6 +7,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
+/** Ce qui ne sert pas a tout le monde : eteint au depart, chacun active ce qui le concerne. */
+enum class Extension(val texte: String, val aide: String) {
+    TELLDUS("Maison Telldus", "Commander à la voix les lampes et volets d'un compte Telldus Live"),
+    TASKER("Tasker et AutoRemote", "Lancer la conversation depuis une autre appli"),
+    LIBRE("Requête libre", "Envoyer n'importe quelle commande au Terrier, pour les curieux");
+
+    var active: Boolean
+        get() = Stockage.extension(this)
+        set(v) = Stockage.activerExtension(this, v)
+}
+
 /** Un appareil Telldus ; voix : l'utilisateur accepte que l'IA le commande. */
 data class Appareil(val id: String, val nom: String, val methodes: Int, val voix: Boolean = false) {
     /** Ordres que l'appareil accepte, dans l'ordre d'affichage. */
@@ -84,6 +95,9 @@ data class Action(val type: String, val cible: String = "", val valeur: Int = -1
 
 data class Plan(val dire: String, val actions: List<Action>, val refuses: Int)
 
+/** Code d'une radio pour l'IA : sa clef du Terrier, ou son nom si elle est reglee par adresse. */
+val Station.code: String get() = cle.ifEmpty { nom }
+
 data class Catalogue(val radios: List<Station>, val danses: List<String>, val appareils: List<Appareil>)
 
 private val INFOS = mapOf(
@@ -98,7 +112,7 @@ fun consignePlan(c: Catalogue): String = buildString {
     append("""{"type":"veilleuse","cible":"${COULEURS_VENTRE.joinToString("|") { it.first }}|off"},""")
     append("""{"type":"info","cible":"${INFOS.entries.joinToString("|") { it.key }}"} (${INFOS.values.joinToString()}),""")
     append("""{"type":"danse","cible":"${c.danses.joinToString("|")}"}""")
-    if (c.radios.isNotEmpty()) append(""", {"type":"radio","cible":"code"}. Codes des radios : ${c.radios.joinToString { it.cle + "=" + it.nom }}""")
+    if (c.radios.isNotEmpty()) append(""", {"type":"radio","cible":"code"}. Codes des radios : ${c.radios.joinToString { it.code + "=" + it.nom }}""")
     append("\n")
     if (c.appareils.isNotEmpty()) {
         append("""Appareils de la maison : {"type":"appareil","cible":"numéro","ordre":"…","valeur":0 à 100 seulement pour dim}. """)
@@ -129,7 +143,7 @@ private fun lireAction(x: JSONObject, c: Catalogue): Action? {
         "veilleuse" -> cible == "off" || COULEURS_VENTRE.any { it.first == cible }
         "info" -> cible in INFOS
         "danse" -> cible in c.danses
-        "radio" -> c.radios.any { it.cle == cible }
+        "radio" -> c.radios.any { it.code == cible }
         "appareil" -> {
             val ordre = Ordre.entries.firstOrNull { it.cle == x.optString("ordre") } ?: return null
             val ap = c.appareils.firstOrNull { it.id == cible } ?: return null
@@ -146,8 +160,8 @@ object Executeur {
     private val APRES = setOf("radio", "danse", "dodo", "info")
 
     fun catalogue() = Catalogue(
-        (Stockage.favoris + Stockage.toutesRadios).filter { it.cle.isNotEmpty() }.distinctBy { it.cle }.take(150),
-        DANSES.map { it.nom }, Stockage.appareils.filter { it.voix }
+        (Stockage.favoris + Stockage.toutesRadios).distinctBy { it.code }.take(150),
+        DANSES.map { it.nom }, if (Extension.TELLDUS.active) Stockage.appareils.filter { it.voix } else emptyList()
     )
 
     /** Rend ce qui s'est passe, en clair. */
@@ -187,7 +201,7 @@ object Executeur {
         "veilleuse" -> Terrier.veilleuse(a.cible != "off", a.cible, 3)
         "info" -> Terrier.maintenant(a.cible, INFOS.getValue(a.cible))
         "danse" -> Terrier.danser(DANSES.first { it.nom == a.cible })
-        "radio" -> cat.radios.first { it.cle == a.cible }.let { s -> Terrier.radio(s).also { if (it.ok) ArretRadio.dans(c, Stockage.dureeRadio) } }
+        "radio" -> cat.radios.first { it.code == a.cible }.let { s -> Terrier.radio(s).also { if (it.ok) ArretRadio.dans(c, Stockage.dureeRadio) } }
         "appareil" -> Telldus.commander(cat.appareils.first { it.id == a.cible }, a.ordre!!, a.valeur)
         else -> Reponse(-1, "Action inconnue")
     }

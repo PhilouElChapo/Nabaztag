@@ -4,6 +4,7 @@
 
 - Donne des ordres au lapin, à la voix ou par écrit : radio, volume, dodo, lumières, danses, météo, blague.
 - Commande ta maison avec Telldus : « allume le salon ». Tu choisis un par un les appareils que la voix peut commander.
+- Extensions : la maison Telldus, Tasker et la requête libre sont à part, chacun active ce qu'il utilise.
 - Si un ordre échoue, le lapin le dit au lieu de prétendre l'avoir fait.
 
 ## 0.1.5

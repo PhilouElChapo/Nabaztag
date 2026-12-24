@@ -885,7 +885,6 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
     var og by remember { mutableStateOf(Stockage.oreilleGauche == EtatOreille.PANNE) }
     var od by remember { mutableStateOf(Stockage.oreilleDroite == EtatOreille.PANNE) }
     ReglagesIa(p)
-    Maison(p)
     ReglagesAnnonces(p)
     ReglagesNuit(p)
 
@@ -899,7 +898,24 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
     }
 
     BoutonsTete(p)
-    AppelTasker(p)
+
+    var actives by remember { mutableStateOf(Extension.entries.filter { it.active }.toSet()) }
+    Carte("Extensions") {
+        Text("Rien n'est obligatoire : active seulement ce que tu utilises.", style = MaterialTheme.typography.bodyMedium)
+        Extension.entries.forEach { e ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(e.texte, fontWeight = FontWeight.Bold)
+                    Text(e.aide, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(e in actives, { v -> e.active = v; actives = if (v) actives + e else actives - e },
+                    Modifier.padding(start = 8.dp).semantics { contentDescription = "Extension ${e.texte}" })
+            }
+        }
+    }
+    if (Extension.TELLDUS in actives) Maison(p)
+    if (Extension.TASKER in actives) AppelTasker(p)
+    if (Extension.LIBRE in actives) RequeteLibre(p)
 
     if (!BuildConfig.PLAY_STORE) {
         Carte("Mises à jour") {
@@ -918,8 +934,6 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
             p.progres?.let { pr -> LinearProgressIndicator(progress = { pr }, modifier = Modifier.fillMaxWidth()) }
         }
     }
-
-    RequeteLibre(p)
 
     Carte("Journal") {
         if (p.journal.isEmpty()) Text("Rien pour l'instant.")
