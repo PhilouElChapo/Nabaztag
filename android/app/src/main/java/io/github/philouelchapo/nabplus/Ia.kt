@@ -47,8 +47,12 @@ internal fun http(url: String, entetes: Map<String, String> = emptyMap(), corps:
 
 /** Demande un texte a l'IA choisie, avec la clef saisie par l'utilisateur. */
 object Redacteur {
+    /** Fausse IA des essais automatiques ; toujours null dans l'appli. */
+    internal var essai: ((String) -> Reponse)? = null
+
     suspend fun demander(consigne: String, ia: Ia = Stockage.ia, clef: String = Stockage.clefIa(ia), modele: String = Stockage.modeleIa(ia)): Reponse =
         withContext(Dispatchers.IO) {
+            essai?.let { return@withContext it(consigne) }
             if (clef.isEmpty()) return@withContext Reponse(-1, "Saisis ta clef ${ia.texte} dans l'onglet Lapin")
             Terrier.etape.value = "${ia.texte} écrit…"
             try {

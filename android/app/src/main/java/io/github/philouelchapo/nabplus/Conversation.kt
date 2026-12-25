@@ -14,6 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -34,22 +36,26 @@ object Conversation {
     suspend fun tour(c: Context): String {
         val compte = mutableListOf<String>()
         var avant: String? = "Je t'écoute."
-        var relance = false
+        var relance = false                             // une seconde chance a chaque prise de parole, question comprise
         var reponses = 0
         while (true) {
             signaler(avant)?.let { if (!it.ok) return (compte + if (it.code == -1) it.corps else it.erreur).joinToString("\n") }
-            val r = Terrier.ecouter(Stockage.secondesEcoute)
-            if (Stockage.signal != Signal.AUCUN) Terrier.eteindreVentre()
+            val r = ecouterEnBleu()
             val o = if (r.ok) try { JSONObject(r.corps) } catch (e: Exception) { null } else null
             val entendu = o?.optString("heard").orEmpty()
             if (entendu.isEmpty()) {
-                if (o?.optString("reason") == "silence" && !relance && reponses == 0) {
+                val silence = o?.optString("reason") == "silence"
+                Stockage.noter(if (silence) "Rien entendu" else lireEcoute(r), false)
+                if (silence && !relance) {
                     relance = true
                     avant = "Je n'ai pas entendu, répète."
                     continue
                 }
-                return (if (compte.isEmpty()) listOf(lireEcoute(r)) else compte + "Pas de réponse à sa question : fin de la conversation.").joinToString("\n")
+                if (silence) Terrier.dire("Je n'ai rien entendu. Rappelle-moi quand tu veux.")
+                return (compte + lireEcoute(r)).joinToString("\n")
             }
+            relance = false
+            Stockage.noter("Entendu : $entendu", true)
             compte += lireEcoute(r)
             if (o?.optString("answer").orEmpty().isNotEmpty()) return compte.joinToString("\n")
             val (dit, attend) = echanger(c, entendu)
@@ -57,6 +63,16 @@ object Conversation {
             if (!attend || ++reponses >= REPONSES) return compte.joinToString("\n")
             avant = null
         }
+    }
+
+    /** Le micro s'ouvre lumiere allumee ; elle s'eteint quand il se ferme, sans attendre la transcription. */
+    private suspend fun ecouterEnBleu(): Reponse = coroutineScope {
+        val duree = Stockage.secondesEcoute
+        if (Stockage.signal == Signal.AUCUN) return@coroutineScope Terrier.ecouter(duree)
+        val lampe = launch { delay(duree * 1000L + 500); Terrier.eteindreVentre() }
+        val r = Terrier.ecouter(duree)
+        if (lampe.isActive) { lampe.cancel(); Terrier.eteindreVentre() }
+        r
     }
 
     /** Comprend une demande entendue ou ecrite, agit s'il le faut, et fait repondre le lapin. */
@@ -67,14 +83,24 @@ object Conversation {
         if (Stockage.clefIa(Stockage.ia).isEmpty()) return "Pour qu'il réponde, saisis une clef Claude ou Gemini dans l'onglet Lapin." to false
         val meteo = if (Stockage.lieuChoisi) chercherMeteo(0) else null
         val jour = SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.FRANCE).format(Date())
+        // sans la liste complete, « RTL » serait inconnu tant que l'onglet Radio n'a pas ete ouvert
+        if (Stockage.toutesRadios.isEmpty()) Terrier.stations().let { if (it.isNotEmpty()) Stockage.toutesRadios = it }
         val cat = Executeur.catalogue()
         if (cat.capteurs.isNotEmpty() && Regex("temp|degr|chaud|froid|humid|fait-il|consomm|watt|fuite|pile|ouvert", RegexOption.IGNORE_CASE).containsMatchIn(demande))
             Capteurs.lire(cat.capteurs)
         val t = System.currentTimeMillis()
         val avant = synchronized(recents) { recents.filter { t - it.quand < MEMOIRE }.map { it.lui to it.lapin } }
         val a = Redacteur.demander(consigneReponse(demande, Stockage.prenom, jour, meteo, Stockage.lieu.nom, Stockage.maxMots, avant) + "\n" + consignePlan(cat, Capteurs.valeurs.value))
-        if (!a.ok) return a.corps to false
+        if (!a.ok) {
+            Stockage.noter(a.corps, false)
+            Terrier.dire("Je n'arrive pas à réfléchir pour l'instant. Réessaie.")
+            return a.corps to false
+        }
         val plan = lirePlan(a.corps, cat)
+        Stockage.noter(
+            "Lapin : ${plan.dire} [" + (if (plan.actions.isEmpty()) "aucune action" else plan.actions.joinToString { listOf(it.type, it.cible, it.ordre?.cle.orEmpty(), it.mode).filter { x -> x.isNotEmpty() }.joinToString(" ") }) +
+                (if (plan.refuses > 0) ", ${plan.refuses} refusée" else "") + (if (plan.attend) ", attend une réponse" else "") + "]", plan.refuses == 0
+        )
         synchronized(recents) { recents.addLast(Echange(t, demande, plan.dire)); while (recents.size > REPONSES) recents.removeFirst() }
         return Executeur.jouer(c, plan, cat) to (plan.attend && plan.actions.isEmpty() && plan.refuses == 0)
     }
@@ -149,9 +175,9 @@ class EcouteEnFond : JobService() {
     }
 
     private suspend fun ecouter() {
+        val depart = System.currentTimeMillis()
         val r = Conversation.tour(this)
-        Stockage.noter(r.replace("\n", " · "), r.startsWith("Entendu"))
-        if (r.startsWith("Le lapin n'a rien entendu")) Terrier.dire("Je n'ai rien entendu.")
+        Stockage.noter("Conversation finie en ${(System.currentTimeMillis() - depart) / 1000} s : " + r.substringAfterLast("\n"), r.startsWith("Entendu"))
     }
 
     private suspend fun obeir(faire: String, valeur: String) {

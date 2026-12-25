@@ -35,8 +35,12 @@ object Terrier {
     /** Etape en cours, montree par la barre d'info en bas de l'ecran. */
     val etape = MutableStateFlow<String?>(null)
 
+    /** Faux Terrier des essais automatiques (methode, chemin, corps) ; toujours null dans l'appli. */
+    internal var essai: ((String, String, JSONObject?) -> Reponse)? = null
+
     suspend fun appel(methode: String, chemin: String, corps: JSONObject? = null, attente: Int = 20_000): Reponse =
         withContext(Dispatchers.IO) {
+            essai?.let { return@withContext it(methode, chemin, corps) }
             var c: HttpURLConnection? = null
             try {
                 c = URL(BASE + chemin).openConnection() as HttpURLConnection
@@ -105,10 +109,11 @@ object Terrier {
     suspend fun attendreSilence() {
         val depart = System.currentTimeMillis()
         var parle = false
+        var echecs = 0
         while (System.currentTimeMillis() - depart < 15_000) {
             val r = appel("GET", lapin("/state"), attente = 5_000)
-            if (!r.ok) return
-            if (chercher(r.corps, "resource") != "idle") parle = true
+            if (!r.ok) { if (++echecs >= 3) return }                      // il repond parfois mal pendant qu'il parle : ce n'est pas un silence
+            else if (chercher(r.corps, "resource") != "idle") parle = true
             else if (parle || System.currentTimeMillis() - depart > 2_000) return
             delay(150)
         }

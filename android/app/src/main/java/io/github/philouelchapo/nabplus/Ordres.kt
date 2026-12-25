@@ -52,7 +52,7 @@ fun consignePlan(c: Catalogue, mesures: Map<String, Map<String, String>> = empty
     if (c.capteurs.isNotEmpty()) append("Capteurs, lus à l'instant : " + c.capteurs.joinToString("; ") { f ->
         "« ${f.dire} » " + (mesures[f.cle]?.entries?.joinToString(", ") { it.key.lowercase() + " " + it.value } ?: "valeur non lue")
     } + "\n")
-    append("Si plusieurs appareils peuvent convenir, n'agis pas et demande lequel. N'agis que si on te le demande clairement. ")
+    append("Si plusieurs appareils peuvent convenir, n'agis pas et demande lequel. N'agis que si on te le demande clairement. Une réponse courte à ta question précédente, comme « RTL », est une demande claire. N'annonce jamais une action sans la mettre dans « actions ». ")
     append("""Réponds uniquement par ce JSON : {"dire":"ce que le lapin dit","attend":true ou false,"actions":[…]}. """)
     append("« attend » vaut true seulement si tu poses une question dont il te faut la réponse : le lapin réécoutera aussitôt. Sinon false, et ne finis pas par une question de politesse. ")
     append("Si une action échoue, l'appli le dira elle-même : écris « dire » comme si elle réussissait, en une phrase courte.")
@@ -141,7 +141,10 @@ object Executeur {
         }
         val dejaRates = rates.size
         apres.forEach { une(it) }
-        if (rates.size > dejaRates) compte += "\nEchec : " + rates.drop(dejaRates).joinToString()
+        if (rates.size > dejaRates) {
+            compte += "\nEchec : " + rates.drop(dejaRates).joinToString()
+            Terrier.dire("Finalement, ça n'a pas marché. " + rates[dejaRates])
+        }
         val faites = plan.actions.size - rates.size
         return (compte + if (plan.actions.isEmpty()) "" else "\nActions réussies : $faites sur ${plan.actions.size}").trim()
     }

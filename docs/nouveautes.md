@@ -1,5 +1,13 @@
 # Nouveautés de Nabaztag+
 
+## 0.2.1
+
+- Après une question du lapin, si ta réponse n'est pas entendue, il te la redemande au lieu de s'arrêter en silence.
+- Toutes les radios du Terrier sont connues à la voix, même sans avoir ouvert l'onglet Radio.
+- La lumière bleue s'éteint quand le micro se ferme, pas plus tard.
+- Si la radio ou l'IA échoue, le lapin le dit.
+- Journal plus précis, avec un bouton pour le copier.
+
 ## 0.2.0
 
 - Le lapin t'entend mieux : le micro s'ouvre dès qu'il a fini de parler, et la lumière bleue dit quand parler.

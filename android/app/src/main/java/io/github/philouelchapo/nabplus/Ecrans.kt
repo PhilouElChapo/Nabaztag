@@ -902,7 +902,14 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
                 Text(j.quoi, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = if (j.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
             }
         }
-        if (p.journal.isNotEmpty()) TextButton(onClick = { Stockage.viderJournal(); p.journal = emptyList() }) { Text("Vider le journal") }
+        if (p.journal.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                val t = "Nabaztag+ ${BuildConfig.VERSION_NAME}\n" + p.journal.take(60).reversed().joinToString("\n") { "${it.heure} ${if (it.ok) "" else "ECHEC "}${it.quoi}" }
+                c.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Journal", t))
+                p.faire { p.messages.showSnackbar("Journal copié, sans aucune clef") }
+            }) { Text("Copier le journal") }
+            TextButton(onClick = { Stockage.viderJournal(); p.journal = emptyList() }) { Text("Vider le journal") }
+        }
     }
 
     Carte("Merci") {
