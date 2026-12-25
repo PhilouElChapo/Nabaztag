@@ -60,15 +60,18 @@ class TestsConversation {
         assertTrue(r, "Actions réussies : 1 sur 1" in r)
     }
 
+    /** Les deux dernieres phrases dites : un message long est decoupe. */
+    private fun finDite() = appels.filter { it.startsWith("speak") }.takeLast(2).joinToString()
+
     @Test fun jamaisMuet() = runBlocking {
         oreille += listOf("Mets la radio", "", "")
         Conversation.tour(c)
-        assertTrue("$appels", appels.last { it.startsWith("speak") }.contains("rien entendu"))
+        assertTrue("$appels", finDite().contains("rien entendu"))
         appels.clear(); radioMarche = false; oreille += listOf("Mets la radio", "RTL")
         Conversation.tour(c)
-        assertTrue("$appels", appels.last { it.startsWith("speak") }.contains("pas marché"))
+        assertTrue("$appels", finDite().contains("pas marché"))
         appels.clear(); oreille += "Bonjour"; Redacteur.essai = { Reponse(-1, "Pas de réponse de Claude") }
         Conversation.tour(c)
-        assertTrue("$appels", appels.last { it.startsWith("speak") }.contains("Réessaie"))
+        assertTrue("$appels", finDite().contains("Réessaie"))
     }
 }
