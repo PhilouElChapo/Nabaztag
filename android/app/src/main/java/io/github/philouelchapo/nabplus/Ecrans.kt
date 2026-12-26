@@ -261,7 +261,7 @@ private fun ParlerAuLapin(p: Pilote) = Carte("Parler au lapin") {
     var reponse by rememberSaveable { mutableStateOf("") }
     var secondes by remember { mutableIntStateOf(Stockage.secondesEcoute) }
     var signal by remember { mutableStateOf(Stockage.signal) }
-    Text((if (signal == Signal.AUCUN) "Touche « Ecoute-moi », puis parle près du lapin." else "Touche « Ecoute-moi » et parle dès que le lapin devient bleu.") + " ${Stockage.ia.texte} répond avec ta clef. S'il te pose une question, il réécoute tout seul.", style = MaterialTheme.typography.bodyMedium)
+    Text((if (signal == Signal.AUCUN) "Touche « Ecoute-moi », puis parle près du lapin." else "Touche « Ecoute-moi » et parle juste après les 3 éclats rouges.") + " ${Stockage.ia.texte} répond avec ta clef. S'il te pose une question, il réécoute tout seul.", style = MaterialTheme.typography.bodyMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(5, 8, 12).forEach { s -> FilterChip(secondes == s, { secondes = s; Stockage.secondesEcoute = s }, { Text("$s s") }) }
     }
@@ -464,7 +464,6 @@ fun EcranCorps(p: Pilote) = Page {
     Respiration(p)
     Danses(p)
     Lumieres(p)
-    Veilleuse(p)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -551,6 +550,7 @@ private fun Lumieres(p: Pilote) = Carte("Lumières") {
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { p.lancer { Terrier.lumieres(teintes.mapValues { hex(it.value) }, duree) } }) { Text("Envoyer au lapin") }
+        Button(onClick = { p.lancer("Envoyé 5 fois") { Terrier.serie(teintes.mapValues { hex(it.value) }, duree, 5) } }) { Text("Envoyer en série (5 fois)") }
         FilledTonalButton(onClick = { teintes[choix] = ETEINTE }) { Text("Eteindre celle-ci") }
         FilledTonalButton(onClick = { LAMPES.forEach { teintes[it.cle] = actuelle } }) { Text("Même couleur partout") }
         OutlinedButton(onClick = { p.lancer { Terrier.eteindreVentre() } }) { Text("Tout éteindre") }
@@ -565,21 +565,6 @@ private fun Respiration(p: Pilote) = Carte("Respiration") {
     Text("La couleur du lapin quand il ne fait rien. Elle reste réglée jusqu'au prochain changement.", style = MaterialTheme.typography.bodyMedium)
     Palette(teinte.third, COULEURS_VENTRE.map { it.second to it.third }) { t -> choix = COULEURS_VENTRE.first { it.third == t }.first }
     Button(onClick = { p.lancer("Le lapin respire en ${teinte.second.lowercase()}") { Terrier.respiration(choix) } }) { Text("Appliquer : ${teinte.second.lowercase()}") }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Veilleuse(p: Pilote) = Carte("Veilleuse") {
-    var niveau by rememberSaveable { mutableFloatStateOf(3f) }
-    var teinte by rememberSaveable { mutableStateOf(COULEURS_VENTRE[0].third) }
-    val nom = COULEURS_VENTRE.first { it.third == teinte }
-    Palette(teinte, COULEURS_VENTRE.map { it.second to it.third }) { teinte = it }
-    Text("Couleur : ${nom.second.lowercase()}, force ${niveau.roundToInt()} sur 5")
-    Slider(niveau, { niveau = it }, valueRange = 1f..5f, steps = 3)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { p.lancer("Veilleuse allumée") { Terrier.veilleuse(true, nom.first, niveau.roundToInt()) } }) { Text("Allumer") }
-        OutlinedButton(onClick = { p.lancer("Veilleuse éteinte") { Terrier.veilleuse(false, "", 0) } }) { Text("Eteindre") }
-    }
 }
 
 // ------------------------------------------------------------------ Lapin, reglages, journal
@@ -761,7 +746,7 @@ private fun AppelTasker(p: Pilote) = Carte("Appel depuis Tasker") {
         }
     }
     if (ordre) Text(
-        "Ordres possibles après « faire: » : respiration, veilleuse et lumieres (rouge, jaune, vert, cyan, bleu, violet, blanc), volume (0 à 100), radio (son nom, ou stop), danse (son nom), dodo, reveil, dire (un texte), demande (une phrase comprise par l'IA).",
+        "Ordres possibles après « faire: » : respiration et lumieres (rouge, jaune, vert, cyan, bleu, violet, blanc), volume (0 à 100), radio (son nom, ou stop), danse (son nom), dodo, reveil, dire (un texte), demande (une phrase comprise par l'IA).",
         style = MaterialTheme.typography.bodySmall
     )
     Text("Le premier extra contient une clef propre à ton téléphone : ne la partage pas.", style = MaterialTheme.typography.bodySmall)

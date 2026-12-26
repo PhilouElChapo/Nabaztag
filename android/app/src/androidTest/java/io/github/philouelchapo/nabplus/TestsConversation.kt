@@ -55,7 +55,8 @@ class TestsConversation {
         assertTrue("$r\n$a", a.count { it.startsWith("listen") } == 3)
         assertTrue("$a", a.any { it.startsWith("radio ") && "\"rtl\"" in it })
         assertTrue("$a", a.any { "répète" in it })
-        for (i in a.indices.filter { a[it].startsWith("listen") }) assertTrue("lumière bleue avant le micro : $a", a[i - 1].startsWith("leds"))
+        for (i in a.indices.filter { a[it].startsWith("listen") }) assertTrue("trois éclats rouges avant le micro : $a", i >= 3 && (1..3).all { a[i - it].startsWith("leds") && "#ff0000" in a[i - it] })
+        assertTrue("rien ne coupe la respiration : $a", a.none { it.startsWith("nightlight") || it.startsWith("clear") })
         assertTrue("$a", a.indexOfFirst { "Voilà RTL" in it } < a.indexOfFirst { it.startsWith("radio ") })
         assertTrue(r, "Actions réussies : 1 sur 1" in r)
     }

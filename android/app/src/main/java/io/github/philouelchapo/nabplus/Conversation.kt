@@ -14,8 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -24,7 +22,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /** Ce que fait le lapin juste avant d'ecouter, pour qu'on sache quand parler. */
-enum class Signal(val texte: String) { VOIX("« Je t'écoute », puis lumière bleue"), LUMIERE("Lumière bleue seule"), AUCUN("Rien") }
+enum class Signal(val texte: String) { VOIX("« Je t'écoute », puis 3 éclats rouges"), LUMIERE("3 éclats rouges seuls"), AUCUN("Rien") }
 
 /** Un echange complet : signal, ecoute, reponse de l'IA choisie, puis le lapin la dit, et reecoute s'il a pose une question. */
 object Conversation {
@@ -40,7 +38,7 @@ object Conversation {
         var reponses = 0
         while (true) {
             signaler(avant)?.let { if (!it.ok) return (compte + if (it.code == -1) it.corps else it.erreur).joinToString("\n") }
-            val r = ecouterEnBleu()
+            val r = Terrier.ecouter(Stockage.secondesEcoute)
             val o = if (r.ok) try { JSONObject(r.corps) } catch (e: Exception) { null } else null
             val entendu = o?.optString("heard").orEmpty()
             if (entendu.isEmpty()) {
@@ -63,16 +61,6 @@ object Conversation {
             if (!attend || ++reponses >= REPONSES) return compte.joinToString("\n")
             avant = null
         }
-    }
-
-    /** Le micro s'ouvre lumiere allumee ; elle s'eteint quand il se ferme, sans attendre la transcription. */
-    private suspend fun ecouterEnBleu(): Reponse = coroutineScope {
-        val duree = Stockage.secondesEcoute
-        if (Stockage.signal == Signal.AUCUN) return@coroutineScope Terrier.ecouter(duree)
-        val lampe = launch { delay(duree * 1000L + 500); Terrier.eteindreVentre() }
-        val r = Terrier.ecouter(duree)
-        if (lampe.isActive) { lampe.cancel(); Terrier.eteindreVentre() }
-        r
     }
 
     /** Comprend une demande entendue ou ecrite, agit s'il le faut, et fait repondre le lapin. */
@@ -105,7 +93,7 @@ object Conversation {
         return Executeur.jouer(c, plan, cat) to (plan.attend && plan.actions.isEmpty() && plan.refuses == 0)
     }
 
-    /** La lumiere s'allume a l'instant ou le micro va s'ouvrir : c'est elle qui dit quand parler. */
+    /** Trois eclats, puis le micro s'ouvre. Des eclats et non une lumiere fixe : la respiration du lapin la recouvre en moins d'une seconde. */
     private suspend fun signaler(phrase: String?): Reponse? {
         if (phrase == null) Terrier.attendreSilence()                       // il vient de poser sa question
         else if (Stockage.signal == Signal.VOIX || phrase.startsWith("Je n'ai pas")) {
@@ -113,8 +101,9 @@ object Conversation {
             if (!r.ok) return r
             Terrier.attendreSilence()
         }
-        return if (Stockage.signal == Signal.AUCUN) null
-        else Terrier.lumieres(listOf("top", "left", "middle", "right", "bottom").associateWith { "#0040ff" }, Stockage.secondesEcoute + 5)
+        // un eclat manque ne doit pas empecher d'ecouter : il est deja au journal
+        if (Stockage.signal != Signal.AUCUN) Terrier.serie(listOf("top", "left", "middle", "right", "bottom").associateWith { "#ff0000" }, 1, 3)
+        return null
     }
 }
 

@@ -165,6 +165,17 @@ object Terrier {
     suspend fun lumieres(couleurs: Map<String, String>, secondes: Int) =
         commande("Lumières", "/leds", JSONObject().put("leds", JSONObject(couleurs)).put("seconds", secondes))
 
+    /** Le meme ordre plusieurs fois de suite : autant d'eclats sur un lapin dont la respiration recouvre les lumieres. */
+    suspend fun serie(couleurs: Map<String, String>, secondes: Int, fois: Int): Reponse {
+        var r = Reponse(0, "")
+        for (i in 1..fois) {
+            r = lumieres(couleurs, secondes)
+            if (!r.ok) return r
+            if (i < fois) delay(400)
+        }
+        return r
+    }
+
     /** Horaires au format « 22:15 ». */
     suspend fun nuit(active: Boolean, de: String = "", a: String = ""): Reponse {
         val j = JSONObject().put("night_enabled", active)
@@ -210,12 +221,6 @@ object Terrier {
     }
 
     suspend fun eteindreVentre() = commande("Lumières éteintes", "/belly/clear")
-
-    /** couleur : un nom de COULEURS_VENTRE ; niveau : 1 a 5. */
-    suspend fun veilleuse(oui: Boolean, couleur: String, niveau: Int) = commande(
-        if (oui) "Veilleuse allumée" else "Veilleuse éteinte", "/nightlight",
-        if (oui) JSONObject().put("on", true).put("colour", couleur).put("level", niveau) else JSONObject().put("on", false)
-    )
 
     suspend fun gestes(): Map<String, Geste>? = appel("GET", lapin("/button")).let { if (it.ok) lireGestes(it.corps) else null }
 
@@ -344,7 +349,7 @@ fun lireEcoute(r: Reponse): String {
     }
     val o = try { JSONObject(r.corps) } catch (e: Exception) { return r.corps }
     val entendu = o.optString("heard")
-    if (entendu.isEmpty()) return if (o.optString("reason") == "silence") "Le lapin n'a rien entendu : parle plus près, dès que la lumière bleue s'allume." else r.corps
+    if (entendu.isEmpty()) return if (o.optString("reason") == "silence") "Le lapin n'a rien entendu : parle plus près, juste après les éclats rouges." else r.corps
     return "Entendu : $entendu" + o.optString("answer").let { if (it.isEmpty()) "" else "\nRéponse : $it" }
 }
 

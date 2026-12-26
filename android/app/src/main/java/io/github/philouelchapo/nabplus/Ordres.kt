@@ -36,7 +36,7 @@ fun consignePlan(c: Catalogue, mesures: Map<String, Map<String, String>> = empty
     append("Tu peux aussi agir, uniquement avec ces actions :\n")
     append("""{"type":"volume","valeur":0 à 100}, {"type":"dodo"}, {"type":"reveil"}, {"type":"radio_stop"}, {"type":"eteindre_lumieres"},""")
     append("""{"type":"lumieres","cible":"#rrggbb"} pour les lumières du lapin lui-même,""")
-    append("""{"type":"veilleuse","cible":"$couleurs|off"}, {"type":"respiration","cible":"$couleurs"} pour sa lumière au repos,""")
+    append("""{"type":"respiration","cible":"$couleurs"} pour sa lumière au repos,""")
     append("""{"type":"info","cible":"${INFOS.entries.joinToString("|") { it.key }}"} (${INFOS.values.joinToString()}),""")
     append("""{"type":"danse","cible":"${c.danses.joinToString("|")}"}""")
     if (c.radios.isNotEmpty()) append(""", {"type":"radio","cible":"code"}. Codes des radios : ${c.radios.joinToString { it.code + "=" + it.nom }}""")
@@ -76,7 +76,6 @@ private fun lireAction(x: JSONObject, c: Catalogue): Action? {
         "volume" -> valeur in 0..100
         "dodo", "reveil", "radio_stop", "eteindre_lumieres" -> true
         "lumieres" -> Regex("#[0-9a-fA-F]{6}").matches(cible)
-        "veilleuse" -> cible == "off" || COULEURS_VENTRE.any { it.first == cible }
         "respiration" -> COULEURS_VENTRE.any { it.first == cible }
         "info" -> cible in INFOS
         "danse" -> cible in c.danses
@@ -173,7 +172,6 @@ object Executeur {
         "radio_stop" -> { ArretRadio.dans(c, 0); Terrier.arreterRadio() }
         "eteindre_lumieres" -> Terrier.eteindreVentre()
         "lumieres" -> Terrier.lumieres(listOf("top", "left", "middle", "right", "bottom").associateWith { a.cible }, 600)
-        "veilleuse" -> Terrier.veilleuse(a.cible != "off", a.cible, 3)
         "respiration" -> Terrier.respiration(a.cible)
         "info" -> Terrier.maintenant(a.cible, INFOS.getValue(a.cible))
         "danse" -> Terrier.danser(DANSES.first { it.nom == a.cible })
@@ -188,7 +186,6 @@ object Executeur {
         val couleur = COULEURS_VENTRE.firstOrNull { it.first.equals(v, true) || it.second.equals(v, true) }
         return when (faire.trim().lowercase()) {
             "respiration" -> couleur?.let { Action("respiration", it.first) }
-            "veilleuse" -> if (v.lowercase() in setOf("non", "off", "")) Action("veilleuse", "off") else couleur?.let { Action("veilleuse", it.first) }
             "lumieres" -> if (v.lowercase() in setOf("non", "off", "")) Action("eteindre_lumieres") else
                 (couleur?.let { "#%06x".format(it.third and 0xFFFFFF) } ?: v.takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) })?.let { Action("lumieres", it) }
             "volume" -> v.toIntOrNull()?.takeIf { it in 0..100 }?.let { Action("volume", valeur = it) }

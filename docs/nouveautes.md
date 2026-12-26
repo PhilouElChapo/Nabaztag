@@ -1,5 +1,11 @@
 # Nouveautés de Nabaztag+
 
+## 0.2.2
+
+- Après « Je t'écoute », le lapin fait trois éclats rouges : parle juste après. Ils remplacent la lumière bleue, qui ne tenait pas.
+- Corps > Lumières : nouveau bouton « Envoyer en série », qui envoie tes couleurs cinq fois de suite.
+- La veilleuse est retirée, de l'appli et des ordres de Tasker : elle coupait la respiration du lapin, qui ne revenait pas.
+
 ## 0.2.1
 
 - Après une question du lapin, si ta réponse n'est pas entendue, il te la redemande au lieu de s'arrêter en silence.
