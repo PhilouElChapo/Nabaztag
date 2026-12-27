@@ -5,18 +5,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - env: { J: "${{ secrets.TOKEN_NABAZTAG }}" }
+      - env: { TU: "${{ secrets.TUYA_TOKEN }}", TE: "${{ secrets.TELLDUS_TOKEN }}", CL: "${{ secrets.API_Claude }}" }
         run: |
-          python3 - > /tmp/s.json <<'PY'
-          import json,os,urllib.request,urllib.error
-          B="https://terrier.cyberloutre.fr/api"
-          def a(c):
-              try:
-                  with urllib.request.urlopen(urllib.request.Request(B+c,headers={"Authorization":"Bearer "+os.environ["J"].strip()}),timeout=30) as r: return json.load(r)
-              except urllib.error.HTTPError as e: return {"http":e.code,"m":e.read().decode()[:300]}
-              except Exception as e: return {"http":type(e).__name__}
-          l=a("/rabbits"); l=l if isinstance(l,list) else l["rabbits"]; r="/rabbits/"+l[0]["mac"]
-          c=a(r).get("config",{})
-          print(json.dumps({"journal":a(r+"/journal"),"radios":a("/radios"),"etat":a(r+"/state"),"reglages":{k:c.get(k) for k in ("llm_enabled","stt_provider","stt_model","volume","radio_station","night_enabled","night_from","night_to","mic_privacy")}},ensure_ascii=False))
-          PY
+          node vrai.mjs
           gzip -9 /tmp/s.json; openssl smime -encrypt -binary -aes256 -in /tmp/s.json.gz -outform DER cert.pem | base64 -w 900 | sed 's/^/CHIFFRE:/'
