@@ -95,10 +95,10 @@ async function repondre(phrase, avant, env, depart) {
     "Mesures des capteurs, à l'instant :\n" + c.capteurs.map(x => "- " + x).join("\n") + "\n" +
     (c.pannes.length ? "Illisibles pour l'instant : les capteurs " + c.pannes.join(" et ") + ".\n" : "") +
     (env.SURNOMS ? "Surnoms utilisés dans cette maison : " + env.SURNOMS + "\n" : "") +
-    avant.map(e => "Juste avant, on t'a dit : « " + e[0] + " ». Tu as répondu : « " + e[1] + " ».\n").join("") +
+    avant.map((e, i) => (i === avant.length - 1 ? "Juste avant" : "Plus tôt") + ", on t'a dit : « " + e[0] + " ». Tu as répondu : « " + e[1] + " ».\n").join("") +
     "On te dit maintenant : « " + phrase + " »\n" +
     "Réponds en français, directement, en deux phrases courtes au plus, sans liste ni symbole. Reprends exactement les valeurs ci-dessus. " +
-    "Réponds seulement à ce qui est demandé, sans parler des autres capteurs. Une question courte, comme « et l'humidité », porte sur la pièce et le lieu de la question précédente. " +
+    "Réponds seulement à ce qui est demandé, sans parler des autres capteurs. Une question courte, comme « et l'humidité », porte sur la pièce et le lieu de la question posée juste avant, pas des plus anciennes. " +
     "Si le nom d'une pièce existe dans plusieurs lieux et que la demande ne précise pas, donne chacun. S'il n'y a pas de capteur correspondant, dis-le simplement. " +
     "Tu ne peux que lire des capteurs : si on te demande une action, réponds que tu ne sais pas encore commander les appareils.";
   const r = await fetch("https://api.anthropic.com/v1/messages", {
