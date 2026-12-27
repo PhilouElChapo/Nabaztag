@@ -4,7 +4,8 @@
 const REGIONS = { AY: "openapi.tuyacn.com", AZ: "openapi.tuyaus.com", EU: "openapi.tuyaeu.com", IN: "openapi.tuyain.com", UE: "openapi-ueaz.tuyaus.com", WE: "openapi-weaz.tuyaeu.com" };
 const CAPTEURS_TUYA = ["wsdcg"];                          // capteurs de temperature et d'humidite
 const nombre = n => n.toFixed(1).replace(/\.0$/, "").replace(".", ",");
-const vus = new Map();
+const vus = new Map(), modeles = new Map();
+let listeQuand = 0;
 let garde = { quand: 0, capteurs: [], pannes: [] };
 
 function reponse(texte, attendre) {
@@ -19,20 +20,36 @@ async function lire(url, clef) {
   return j;
 }
 
+/** Tuya refuse les demandes trop rapprochees : on attend un peu et on recommence, au lieu d'oublier un appareil. */
+async function tenace(url, clef) {
+  for (let i = 0; ; i++) {
+    try { return await lire(url, clef); } catch (e) {
+      if (i >= 3) throw e;
+      await new Promise(f => setTimeout(f, 250 * (i + 1) + Math.random() * 200));
+    }
+  }
+}
+
 async function tuya(clef) {
   const hote = REGIONS[clef.replace(/^sk-/, "").slice(0, 2)];
   if (!hote) throw new Error("clef non reconnue");
   const base = "https://" + hote + "/v1.0/end-user/devices/";
-  // une lecture de la liste peut etre incomplete : on en croise trois, et on garde ceux deja vus
-  const lectures = await Promise.allSettled([1, 2, 3].map(() => lire(base + "all", clef)));
-  if (lectures.every(x => x.status === "rejected")) throw lectures[0].reason;
-  lectures.forEach(x => ((x.value || {}).result || { devices: [] }).devices.forEach(d => vus.set(d.device_id, d)));
+  // la liste est gardee 1 heure ; Tuya annonce le total, donc une liste incomplete se voit et se relit
+  if (Date.now() - listeQuand > 3600000) {
+    let complet = false;
+    for (let i = 0; i < 3 && !complet; i++) {
+      const x = (await tenace(base + "all", clef)).result || {}, l = x.devices || [];
+      l.forEach(d => vus.set(d.device_id, d));
+      complet = l.length > 0 && vus.size >= (x.total || 0);
+    }
+    if (complet) listeQuand = Date.now();
+  }
   const liste = [...vus.values()];
   return Promise.all(liste.filter(d => CAPTEURS_TUYA.includes(d.category)).map(async d => {
     const nom = (d.name || "Sans nom").trim();
-    const deux = u => lire(u, clef).catch(() => lire(u, clef));
     try {
-      const [etat, modele] = await Promise.all([deux(base + d.device_id + "/detail"), deux(base + d.device_id + "/model")]);
+      const [etat, modele] = await Promise.all([tenace(base + d.device_id + "/detail", clef), modeles.get(d.device_id) || tenace(base + d.device_id + "/model", clef)]);
+      modeles.set(d.device_id, modele);
       if (etat.result.online === false) return nom + " : hors ligne";
       const p = etat.result.properties || {};
       const props = (JSON.parse(modele.result.model).services || []).flatMap(s => s.properties || []);
@@ -49,8 +66,7 @@ async function tuya(clef) {
 }
 
 async function telldus(clef) {
-  const url = "https://pa-api.telldus.com/oauth2/sensors/list?includeValues=1&includeScale=1";
-  const j = await lire(url, clef).catch(() => lire(url, clef));
+  const j = await tenace("https://pa-api.telldus.com/oauth2/sensors/list?includeValues=1&includeScale=1", clef);
   return (j.sensor || []).map(s => {
     const m = (s.data || []).map(x => x.name === "temp" ? "température " + nombre(Number(x.value)) + " degrés" : x.name === "humidity" ? "humidité " + nombre(Number(x.value)) + " %" : "").filter(Boolean);
     if (!m.length) return null;
