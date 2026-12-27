@@ -4,6 +4,7 @@
 const REGIONS = { AY: "openapi.tuyacn.com", AZ: "openapi.tuyaus.com", EU: "openapi.tuyaeu.com", IN: "openapi.tuyain.com", UE: "openapi-ueaz.tuyaus.com", WE: "openapi-weaz.tuyaeu.com" };
 const CAPTEURS_TUYA = ["wsdcg"];                          // capteurs de temperature et d'humidite
 const nombre = n => n.toFixed(1).replace(/\.0$/, "").replace(".", ",");
+const vus = new Map();
 let garde = { quand: 0, capteurs: [], pannes: [] };
 
 function reponse(texte, attendre) {
@@ -22,11 +23,16 @@ async function tuya(clef) {
   const hote = REGIONS[clef.replace(/^sk-/, "").slice(0, 2)];
   if (!hote) throw new Error("clef non reconnue");
   const base = "https://" + hote + "/v1.0/end-user/devices/";
-  const liste = ((await lire(base + "all", clef)).result || {}).devices || [];
+  // une lecture de la liste peut etre incomplete : on en croise trois, et on garde ceux deja vus
+  const lectures = await Promise.allSettled([1, 2, 3].map(() => lire(base + "all", clef)));
+  if (lectures.every(x => x.status === "rejected")) throw lectures[0].reason;
+  lectures.forEach(x => ((x.value || {}).result || { devices: [] }).devices.forEach(d => vus.set(d.device_id, d)));
+  const liste = [...vus.values()];
   return Promise.all(liste.filter(d => CAPTEURS_TUYA.includes(d.category)).map(async d => {
     const nom = (d.name || "Sans nom").trim();
+    const deux = u => lire(u, clef).catch(() => lire(u, clef));
     try {
-      const [etat, modele] = await Promise.all([lire(base + d.device_id + "/detail", clef), lire(base + d.device_id + "/model", clef)]);
+      const [etat, modele] = await Promise.all([deux(base + d.device_id + "/detail"), deux(base + d.device_id + "/model")]);
       if (etat.result.online === false) return nom + " : hors ligne";
       const p = etat.result.properties || {};
       const props = (JSON.parse(modele.result.model).services || []).flatMap(s => s.properties || []);
@@ -43,12 +49,13 @@ async function tuya(clef) {
 }
 
 async function telldus(clef) {
-  const j = await lire("https://pa-api.telldus.com/oauth2/sensors/list?includeValues=1&includeScale=1", clef);
+  const url = "https://pa-api.telldus.com/oauth2/sensors/list?includeValues=1&includeScale=1";
+  const j = await lire(url, clef).catch(() => lire(url, clef));
   return (j.sensor || []).map(s => {
     const m = (s.data || []).map(x => x.name === "temp" ? "température " + nombre(Number(x.value)) + " degrés" : x.name === "humidity" ? "humidité " + nombre(Number(x.value)) + " %" : "").filter(Boolean);
     if (!m.length) return null;
     const heures = (Date.now() / 1000 - Number(s.lastUpdated)) / 3600;
-    return (s.name || "Sans nom").trim() + " : " + m.join(", ") + (heures > 3 ? ", mesure ancienne, il y a " + Math.round(heures) + " heures" : "");
+    return (s.name || "Sans nom").trim() + (s.clientName ? " (lieu : " + s.clientName + ")" : "") + " : " + m.join(", ") + (heures > 3 ? ", mesure ancienne, il y a " + Math.round(heures) + " heures" : "");
   }).filter(Boolean);
 }
 
@@ -75,6 +82,7 @@ async function repondre(phrase, avant, env, depart) {
     avant.map(e => "Juste avant, on t'a dit : « " + e[0] + " ». Tu as répondu : « " + e[1] + " ».\n").join("") +
     "On te dit maintenant : « " + phrase + " »\n" +
     "Réponds en français, directement, en deux phrases courtes au plus, sans liste ni symbole. Reprends exactement les valeurs ci-dessus. " +
+    "Réponds seulement à ce qui est demandé, sans parler des autres capteurs. Une question courte, comme « et l'humidité », porte sur la pièce et le lieu de la question précédente. " +
     "Si le nom d'une pièce existe dans plusieurs lieux et que la demande ne précise pas, donne chacun. S'il n'y a pas de capteur correspondant, dis-le simplement. " +
     "Tu ne peux que lire des capteurs : si on te demande une action, réponds que tu ne sais pas encore commander les appareils.";
   const r = await fetch("https://api.anthropic.com/v1/messages", {
