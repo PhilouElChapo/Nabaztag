@@ -1,5 +1,10 @@
 # Nouveautés de Nabaztag+
 
+## 0.2.3
+
+- Tuya : la liste des appareils est complète du premier coup. Si l'un d'eux reste illisible, l'appli te dit lequel et garde son réglage.
+- Nouvelle extension « Optimus pour Alexa », éteinte au départ : un bouton envoie ton tableau « Je dis » à ta skill Alexa personnelle.
+
 ## 0.2.2
 
 - Après « Je t'écoute », le lapin fait trois éclats rouges : parle juste après. Ils remplacent la lumière bleue, qui ne tenait pas.

@@ -14,6 +14,7 @@ import kotlin.math.roundToInt
 enum class Extension(val texte: String, val aide: String) {
     TELLDUS("Maison Telldus", "Lampes, volets et capteurs d'un compte Telldus Live"),
     TUYA("Maison Tuya", "Prises, radiateurs et capteurs de l'appli Tuya ou Smart Life"),
+    OPTIMUS("Optimus pour Alexa", "Partager tes appareils avec ta skill Alexa personnelle"),
     TASKER("Tasker et AutoRemote", "Lancer la conversation ou donner un ordre depuis une autre appli"),
     LIBRE("Requête libre", "Envoyer n'importe quelle commande au Terrier, pour les curieux");
 
@@ -116,6 +117,40 @@ object Maison {
     }
 }
 
+/** Envoie le tableau « Je dis » a la skill Alexa de l'utilisateur, seulement quand il touche le bouton. Aucun jeton n'est envoye. */
+object Optimus {
+    internal var essai: ((String, JSONObject) -> Reponse)? = null
+
+    fun adresseValable(a: String) = Regex("https://[^/\\s]+/[A-Za-z0-9]{16,}/?").matches(a.trim())
+
+    /** Ce qui partirait maintenant : seulement les fiches enregistrees. */
+    fun contenu(): String = ecrireFiches(Stockage.fiches.filter { it.source.extension.active && it.entendue })
+
+    val aJour: Boolean get() = Stockage.optimusEnvoye == contenu().hashCode().toString()
+
+    suspend fun envoyer(): Reponse = withContext(Dispatchers.IO) {
+        val a = Stockage.adresseOptimus.trim().trimEnd('/')
+        if (a.isEmpty()) return@withContext Reponse(-1, "Saisis l'adresse d'Optimus dans l'onglet Lapin")
+        val t = contenu()
+        val corps = JSONObject().put("fiches", JSONArray(t))
+        val r = essai?.invoke("$a/tableau", corps) ?: http("$a/tableau", corps = corps)
+        val o = try { JSONObject(r.corps) } catch (e: Exception) { JSONObject() }
+        val s = when {
+            r.ok && o.has("recus") -> {
+                Stockage.optimusEnvoye = t.hashCode().toString()
+                val exclus = o.optJSONArray("exclus")?.length() ?: 0
+                Reponse(200, "Optimus a reçu ${o.optInt("recus")} fiches, dont ${o.optInt("commandables")} appareils à commander" + if (exclus > 0) ". Pas encore commandés, par sécurité : $exclus" else "")
+            }
+            r.code == 0 -> Reponse(-1, "Pas de réponse d'Optimus : vérifie Internet et l'adresse")
+            r.code == 403 -> Reponse(-1, "Optimus refuse : le code de l'adresse est faux")
+            r.code == 405 || (r.ok && !o.has("recus")) -> Reponse(-1, "Optimus est trop ancien : mets son code à jour")
+            else -> Reponse(-1, o.optString("erreur").ifEmpty { "Optimus : erreur ${r.code}" })
+        }
+        Stockage.noter(s.corps, s.ok)
+        s
+    }
+}
+
 /** API de Telldus Live, avec le jeton personnel de l'utilisateur (live.telldus.com, Profil, API tokens). */
 object Telldus {
     private const val BASE = "https://pa-api.telldus.com/oauth2/"
@@ -181,12 +216,32 @@ fun nombre(n: Double): String = "%.1f".format(java.util.Locale.FRANCE, n).remove
 
 /** API de Tuya pour les particuliers (clef creee sur tuya.ai). Les deux lettres apres « sk- » donnent la region du compte. */
 object Tuya {
+    /** Faux Tuya des essais automatiques ; toujours null dans l'appli. */
+    internal var essai: ((String) -> Reponse)? = null
+    private const val PATIENCE = 6
+
+    /** Appareils que la derniere lecture n'a pas pu lire : dits a l'utilisateur, jamais oublies en silence. */
+    var illisibles: List<String> = emptyList()
+        private set
+
     private val REGIONS = mapOf(
         "AY" to "openapi.tuyacn.com", "AZ" to "openapi.tuyaus.com", "EU" to "openapi.tuyaeu.com", "IN" to "openapi.tuyain.com",
         "UE" to "openapi-ueaz.tuyaus.com", "WE" to "openapi-weaz.tuyaeu.com"
     )
 
-    private suspend fun appel(chemin: String, corps: JSONObject? = null): Reponse = withContext(Dispatchers.IO) {
+    /** Tuya refuse les demandes trop rapprochees : on attend un peu et on recommence. */
+    private suspend fun appel(chemin: String, corps: JSONObject? = null): Reponse {
+        var r = unAppel(chemin, corps)
+        for (i in 1 until PATIENCE) {
+            if (r.ok || r.corps != TROP_VITE) return r
+            delay(if (essai == null) 400L * i else 1L)
+            r = unAppel(chemin, corps)
+        }
+        return r
+    }
+
+    private suspend fun unAppel(chemin: String, corps: JSONObject?): Reponse = withContext(Dispatchers.IO) {
+        essai?.let { f -> return@withContext f(chemin).let { r -> if (r.ok) erreurTuya(r.corps)?.let { Reponse(-1, it) } ?: r else r } }
         val clef = Stockage.jetonMaison(Source.TUYA)
         if (clef.isEmpty()) return@withContext Reponse(-1, "Saisis ta clef Tuya dans l'onglet Lapin")
         val hote = REGIONS[clef.removePrefix("sk-").take(2)] ?: return@withContext Reponse(-1, "Clef Tuya non reconnue : elle commence par sk-")
@@ -195,23 +250,36 @@ object Tuya {
             r.ok -> erreurTuya(r.corps)?.let { Reponse(-1, it) } ?: r
             r.code == 0 -> Reponse(-1, "Pas de réponse de Tuya : vérifie Internet")
             r.code == 401 || r.code == 403 -> Reponse(-1, "Clef Tuya refusée")
-            r.code == 429 -> Reponse(-1, "Trop de demandes à Tuya : attends un peu")
+            r.code == 429 -> Reponse(-1, TROP_VITE)
             else -> Reponse(-1, "Tuya : erreur ${r.code}")
         }
     }
 
     suspend fun lister(): Pair<Reponse, List<Fiche>> {
-        val r = appel("devices/all")
-        if (!r.ok) return r to emptyList()
-        val a = JSONObject(r.corps).optJSONObject("result")?.optJSONArray("devices") ?: JSONArray()
+        illisibles = emptyList()
+        var r = appel("devices/all")
+        var a = JSONArray()
+        for (i in 1..3) {                                                 // Tuya annonce le total : une liste incomplete se voit
+            if (!r.ok) return r to emptyList()
+            val x = JSONObject(r.corps).optJSONObject("result")
+            x?.optJSONArray("devices")?.let { if (it.length() > a.length()) a = it }
+            if (a.length() >= (x?.optInt("total") ?: 0) || i == 3) break
+            delay(if (essai == null) 1000L else 1L)
+            r = appel("devices/all")
+        }
         val fiches = mutableListOf<Fiche>()
+        val rates = mutableListOf<String>()
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
             Terrier.etape.value = "Tuya : appareil ${i + 1} sur ${a.length()}"
             val m = appel("devices/${o.optString("device_id")}/model")
             if (m.ok) fiches += lireTuya(o.optString("device_id"), o.optString("name").trim().ifEmpty { "Sans nom" }, m.corps)
-            else if (m.corps.startsWith("Trop")) { Terrier.etape.value = null; return m to emptyList() }
+            else {                                                        // illisible cette fois : sa fiche deja connue est gardee
+                rates += o.optString("name").trim()
+                fiches += Stockage.fiches.filter { it.source == Source.TUYA && it.id.substringBefore('#') == o.optString("device_id") }
+            }
         }
+        illisibles = rates
         Terrier.etape.value = null
         return r to fiches
     }
@@ -243,10 +311,12 @@ object Tuya {
     }
 }
 
+const val TROP_VITE = "Trop de demandes à Tuya : attends un peu"
+
 fun erreurTuya(s: String): String? = try {
     val o = JSONObject(s)
     if (o.optBoolean("success", true)) null
-    else when (o.optInt("code")) { 1010 -> "Clef Tuya refusée ou expirée"; else -> "Tuya : ${o.optString("msg").ifEmpty { "erreur " + o.optInt("code") }}" }
+    else when (o.optInt("code")) { 1010 -> "Clef Tuya refusée ou expirée"; 1199 -> TROP_VITE; else -> "Tuya : ${o.optString("msg").ifEmpty { "erreur " + o.optInt("code") }}" }
 } catch (e: Exception) {
     "Tuya : réponse illisible"
 }

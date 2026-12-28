@@ -92,7 +92,7 @@ object Stockage {
     fun extension(e: Extension): Boolean = p.getBoolean("ext_${e.name}", when (e) {
         Extension.TELLDUS -> p.contains("telldus")
         Extension.TASKER -> p.contains("clef_tasker")
-        Extension.TUYA, Extension.LIBRE -> false
+        Extension.TUYA, Extension.OPTIMUS, Extension.LIBRE -> false
     })
 
     fun activerExtension(e: Extension, v: Boolean) = p.edit().putBoolean("ext_${e.name}", v).apply()
@@ -100,6 +100,16 @@ object Stockage {
     fun jetonMaison(s: Source): String = p.getString(s.name.lowercase(), "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
 
     fun garderJetonMaison(s: Source, v: String) = p.edit().putString(s.name.lowercase(), if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()
+
+    /** Adresse complete, code compris : elle vaut un mot de passe. */
+    var adresseOptimus: String
+        get() = p.getString("optimus", "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
+        set(v) = p.edit().putString("optimus", if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).remove("optimus_envoye").apply()
+
+    /** Empreinte du dernier tableau envoye a Optimus. */
+    var optimusEnvoye: String
+        get() = p.getString("optimus_envoye", "").orEmpty()
+        set(v) = p.edit().putString("optimus_envoye", v).apply()
 
     var fiches: List<Fiche>
         get() = lireFiches(p.getString("fiches", "[]").orEmpty())

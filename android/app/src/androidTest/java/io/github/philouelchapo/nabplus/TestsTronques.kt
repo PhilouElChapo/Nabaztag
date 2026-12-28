@@ -187,6 +187,7 @@ class TestsTronques {
         val capteur = Fiche(Source.TUYA, "3", "Maison de campagne extérieur", mesures = listOf(Mesurable("temp_current", "Température", 1, " °C"), Mesurable("humidity_value", "Humidité", 0, " %")), dire = "température extérieur")
         Stockage.fiches = listOf(radiateur, volet, capteur, Fiche(Source.TELLDUS, "4", "Z Alarme désactivée condition", listOf(Ordre.ALLUMER)))
         Capteurs.valeurs.value = mapOf(capteur.cle to mapOf("Température" to "10,7 °C", "Humidité" to "63 %", "Pile" to "bonne"))
+        Stockage.adresseOptimus = "https://service.exemple.dev/abcdefghijklmnop1234"
         Stockage.toutesRadios = stations          // la liste est mesuree dans sa page, comme dans l'appli
         val rien: (Apparence) -> Unit = {}
         val ecrans = listOf<Pair<String, @Composable () -> Unit>>(

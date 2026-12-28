@@ -1,0 +1,279 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "optimus prime",
+      "intents": [
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.YesIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": []
+        },
+        {
+          "name": "DemandeIntent",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "de me dire {phrase}",
+            "de me donner {phrase}",
+            "de m'indiquer {phrase}",
+            "dis moi {phrase}",
+            "donne moi {phrase}",
+            "indique moi {phrase}",
+            "dites moi {phrase}",
+            "donnez moi {phrase}",
+            "quelle est {phrase}",
+            "quel est {phrase}",
+            "quelles sont {phrase}",
+            "quels sont {phrase}",
+            "c'est quoi {phrase}",
+            "combien {phrase}",
+            "il fait combien {phrase}",
+            "est ce que {phrase}",
+            "est ce qu'il {phrase}",
+            "je veux {phrase}",
+            "je voudrais {phrase}",
+            "je veux savoir {phrase}",
+            "lis moi {phrase}",
+            "et {phrase}",
+            "le {phrase}",
+            "la {phrase}",
+            "les {phrase}",
+            "celui {phrase}",
+            "celle {phrase}",
+            "ceux {phrase}",
+            "celles {phrase}",
+            "tous {phrase}",
+            "toutes {phrase}",
+            "dans {phrase}",
+            "pour {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreAllume",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "allume {phrase}",
+            "allumer {phrase}",
+            "d'allumer {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreEteins",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "éteins {phrase}",
+            "éteindre {phrase}",
+            "d'éteindre {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreCoupe",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "coupe {phrase}",
+            "couper {phrase}",
+            "de couper {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreMets",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "mets {phrase}",
+            "met {phrase}",
+            "mettre {phrase}",
+            "de mettre {phrase}"
+          ]
+        },
+        {
+          "name": "OrdrePasse",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "passe {phrase}",
+            "passer {phrase}",
+            "de passer {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreRegle",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "règle {phrase}",
+            "régler {phrase}",
+            "de régler {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreBaisse",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "baisse {phrase}",
+            "baisser {phrase}",
+            "de baisser {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreMonte",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "monte {phrase}",
+            "monter {phrase}",
+            "de monter {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreActive",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "active {phrase}",
+            "activer {phrase}",
+            "d'activer {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreDesactive",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "désactive {phrase}",
+            "désactiver {phrase}",
+            "de désactiver {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreOuvre",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "ouvre {phrase}",
+            "ouvrir {phrase}",
+            "d'ouvrir {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreFerme",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "ferme {phrase}",
+            "fermer {phrase}",
+            "de fermer {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreLance",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "lance {phrase}",
+            "lancer {phrase}",
+            "de lancer {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreArrete",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "arrête {phrase}",
+            "arrêter {phrase}",
+            "d'arrêter {phrase}"
+          ]
+        }
+      ],
+      "types": []
+    }
+  }
+}

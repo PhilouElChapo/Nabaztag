@@ -83,7 +83,7 @@ fun EcranMaison(p: Pilote) = Page {
                     p.occupe = true
                     val erreurs = try { sources.map { Maison.relire(it) }.filter { !it.ok }.map { it.corps } } finally { p.occupe = false }
                     toutes = Stockage.fiches
-                    p.messages.showSnackbar(erreurs.firstOrNull() ?: "${toutes.count { it.source in sources }} appareils et capteurs lus")
+                    p.messages.showSnackbar(erreurs.firstOrNull() ?: erreurIllisibles() ?: "${toutes.count { it.source in sources }} appareils et capteurs lus")
                 }
             }) { Text("Relire la liste") }
         }
@@ -114,6 +114,7 @@ fun EcranMaison(p: Pilote) = Page {
             }
         }
     }
+    if (Extension.OPTIMUS.active) EnvoiOptimus(p, toutes)
     ouverte?.let { f ->
         FicheOuverte(p, f, toutes, { ouverte = null }) { n -> garder(toutes.map { if (it.cle == n.cle) n else it }); ouverte = null }
     }
@@ -209,6 +210,64 @@ internal fun FicheOuverte(p: Pilote, f: Fiche, toutes: List<Fiche>, fermer: () -
     )
 }
 
+private fun erreurIllisibles(s: Source = Source.TUYA): String? =
+    Tuya.illisibles.takeIf { s == Source.TUYA && Extension.TUYA.active && it.isNotEmpty() }?.let { "Pas lus cette fois, relis la liste : " + it.joinToString() }
+
+/** Rien ne part tout seul : l'utilisateur envoie son tableau quand il le veut. */
+@Composable
+private fun EnvoiOptimus(p: Pilote, fiches: List<Fiche>) = Carte("Optimus pour Alexa") {
+    var envois by remember { mutableStateOf(0) }
+    val pret = Stockage.adresseOptimus.isNotEmpty()
+    val n = fiches.count { it.source.extension.active && it.entendue }
+    val aJour = remember(envois, fiches) { Optimus.aJour }
+    Text("Envoie ton tableau à Optimus, pour dire les mêmes noms à Alexa. Seules les fiches enregistrées partent, jamais tes jetons.", style = MaterialTheme.typography.bodyMedium)
+    Text(
+        if (!pret) "Saisis d'abord son adresse dans l'onglet Lapin." else if (n == 0) "Aucune fiche enregistrée pour l'instant." else if (aJour) "Optimus a déjà ce tableau." else "Tableau modifié ou pas encore envoyé.",
+        fontWeight = FontWeight.Bold
+    )
+    Button(enabled = pret && n > 0 && !p.occupe, onClick = {
+        p.faire {
+            p.occupe = true
+            val r = try { Optimus.envoyer() } finally { p.occupe = false }
+            envois++
+            p.journal = Stockage.journal()
+            p.messages.showSnackbar(r.corps)
+        }
+    }) { Text("Envoyer à Optimus ($n)") }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AdresseOptimus(p: Pilote) = Carte("Optimus pour Alexa") {
+    var adresse by remember { mutableStateOf("") }
+    var voir by remember { mutableStateOf(false) }
+    var garde by remember { mutableStateOf(Stockage.adresseOptimus.isNotEmpty()) }
+    val valable = Optimus.adresseValable(adresse)
+    OutlinedTextField(
+        adresse, { adresse = it }, Modifier.fillMaxWidth(), singleLine = !voir,
+        label = { Text(if (garde) "Adresse enregistrée" else "Adresse d'Optimus") },
+        visualTransformation = if (voir) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { voir = !voir }) {
+                Icon(painterResource(if (voir) R.drawable.oeil_barre else R.drawable.oeil), if (voir) "Masquer l'adresse d'Optimus" else "Voir l'adresse d'Optimus")
+            }
+        }
+    )
+    Text(
+        if (adresse.isNotBlank() && !valable) "Il faut l'adresse complète : https://, puis le nom du service, une barre et le code."
+        else "La même que dans la console Alexa, avec le code à la fin. Elle reste chiffrée sur ce téléphone.",
+        style = MaterialTheme.typography.bodySmall
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(enabled = valable, onClick = {
+            Stockage.adresseOptimus = adresse
+            adresse = ""; garde = true; voir = false
+            p.faire { p.messages.showSnackbar("Adresse enregistrée : envoie ton tableau depuis l'onglet Maison") }
+        }) { Text("Enregistrer") }
+        if (garde) TextButton(onClick = { Stockage.adresseOptimus = ""; garde = false }) { Text("Oublier l'adresse") }
+    }
+}
+
 /** Fenetre « oui ou non », quel que soit l'onglet. */
 @Composable
 internal fun FenetreConfirmation(quoi: String, repondre: (Boolean) -> Unit) = AlertDialog(
@@ -244,7 +303,7 @@ internal fun JetonMaison(p: Pilote, s: Source, aide: String) = Carte(s.extension
             p.faire {
                 p.occupe = true
                 val r = try { Maison.relire(s) } finally { p.occupe = false }
-                p.messages.showSnackbar(if (r.ok) "${Stockage.fiches.count { it.source == s }} appareils lus : règle-les dans l'onglet Maison" else r.corps)
+                p.messages.showSnackbar(if (r.ok) erreurIllisibles(s) ?: "${Stockage.fiches.count { it.source == s }} appareils lus : règle-les dans l'onglet Maison" else r.corps)
             }
         }) { Text("Enregistrer et lire") }
         if (garde) TextButton(onClick = { Stockage.garderJetonMaison(s, ""); garde = false }) { Text("Oublier le jeton") }
