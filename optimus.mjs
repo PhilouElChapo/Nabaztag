@@ -73,7 +73,7 @@ async function fabriquer(texte, k, env) {
     try {
       const r = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
         method: "POST", signal: AbortSignal.timeout(9000), headers: { "x-goog-api-key": (env.GEMINI || "").trim(), "content-type": "application/json" },
-        body: JSON.stringify({ model: env.MODELE_VOIX || "gemini-3.8-flash-tts", input: [{ type: "user_input", content: [{ type: "text", text: texte }] }], response_format: { type: "audio", mime_type: "audio/l16", sample_rate: HZ }, generation_config: { speech_config: [{ voice: voixHal(env) }] } })
+        body: JSON.stringify({ model: env.MODELE_VOIX || "gemini-3.8-flash-tts", input: [{ type: "user_input", content: [{ type: "text", text: texte }] }], response_format: { type: "audio" }, generation_config: { speech_config: [{ voice: voixHal(env) }] } })
       });
       const o = await r.arrayBuffer();
       if (!r.ok || o.byteLength < 5000) throw new Error("Gemini : erreur " + r.status + " " + new TextDecoder().decode(o.slice(0, 200)));
