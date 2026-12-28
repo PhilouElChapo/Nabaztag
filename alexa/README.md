@@ -13,9 +13,10 @@ Une skill Alexa personnelle, hébergée gratuitement sur un Worker Cloudflare : 
 | `CLAUDE` | secret | clef Claude |
 | `TUYA`, `TELLDUS` | secrets | jetons, selon ce qu'on utilise |
 | `SURNOMS`, `ACCUEIL` | texte, facultatifs | autres noms des lieux, phrase d'accueil |
+| `VOIX` | texte, facultatif | `Mathieu`, `Celine` ou `Lea` à la place de la voix d'Alexa |
 | `TABLEAU` | liaison KV | reçoit le tableau de l'appli |
 
-Volets, portails, portes et alarmes ne sont pas commandés, même s'ils figurent dans le tableau.
+Seuls les appareils enregistrés dans le tableau sont commandés. Tous demandent un « oui » ; une alarme en demande deux, et seulement si elle est nommée. Une confirmation à la voix peut être donnée par n'importe qui dans la pièce : n'enregistre pas un appareil que tu ne veux pas ouvrir ainsi.
 
 Attention : le simulateur de la console Alexa agit sur la vraie maison, comme une enceinte. Une phrase que la skill ne prend pas est traitée par Alexa elle-même.
 

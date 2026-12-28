@@ -19,11 +19,11 @@ ok("sans tableau",(t=await dit("OrdreMets","le radiateur en éco")).includes("pa
 ok("tableau sans code",(await w.fetch(new Request("https://x/tableau",{method:"POST",body:"{}"}),env,ctx)).status===403);
 ok("tableau sans stockage",(await post({fiches:[]},"/tableau",{...env,TABLEAU:undefined})).code===503);
 const F=[rad("r1","radiateur salon"),rad("r2","radiateur cuisine"),{source:"TELLDUS",id:"9",nom:"Volet séjour",dire:"volet séjour",enregistree:true,ordres:["ALLUMER","ETEINDRE"]},{source:"TELLDUS",id:"7",nom:"Entrée ON",dire:"allume entrée",enregistree:true,ordres:["ALLUMER","ETEINDRE"]},{...rad("r3","non enregistré"),enregistree:false},{source:"TELLDUS",id:"8",nom:"Lampe",dire:"lampe",enregistree:true,ordres:["ALLUMER","ETEINDRE","VARIER"]}];
-t=await post({fiches:F},"/tableau");ok("tableau recu",t.recus===5&&t.commandables===4&&t.exclus.join()==="volet séjour",JSON.stringify(t));
+t=await post({fiches:F},"/tableau");ok("tableau recu",t.recus===5&&t.commandables===5,JSON.stringify(t));
 ok("tableau illisible",(await post({fiches:"x"},"/tableau")).code===400);
 appels=[];plan={dire:"Fait !",actions:[{appareil:1,ordre:"mode",mode:"cold"}]};
 t=await dit("OrdreMets","le radiateur du salon en hors gel");ok("question",t==="Je mets en hors gel : radiateur salon. Tu confirmes ? [écoute]",t);
-ok("verbe transmis",vu.includes("« mets le radiateur du salon en hors gel »"));ok("volet montre comme interdit",vu.includes("ne commandes pas encore, par sécurité : volet séjour"));ok("non enregistre absent",!vu.includes("non enregistré"));
+ok("verbe transmis",vu.includes("« mets le radiateur du salon en hors gel »"));ok("volet ouvre et ferme",vu.includes("« volet séjour » [on=ouvrir ; off=fermer]"));ok("non enregistre absent",!vu.includes("non enregistré"));
 ok("RIEN avant le oui",ordres().length===0);
 t=await dit("AMAZON.NoIntent");ok("non",t.startsWith("D'accord, je ne fais rien")&&ordres().length===0,t);
 t=await dit("AMAZON.YesIntent");ok("oui apres non",t.includes("rien à confirmer")&&ordres().length===0,t);
@@ -37,7 +37,23 @@ plan={actions:[{appareil:1,ordre:"mode",mode:"eco"},{appareil:2,ordre:"mode",mod
 t=await dit("OrdreMets","tous les radiateurs en éco");ok("groupe",t.startsWith("Je mets en éco 2 appareils : radiateur salon et radiateur cuisine."),t);
 freq=2;appels=[];t=await dit("AMAZON.YesIntent");ok("Tuya trop vite puis reussi",t.startsWith("Ordre envoyé à 2 appareils"),t);
 for(const [n,a] of [["mode inconnu",{appareil:1,ordre:"mode",mode:"zut"}],["appareil inconnu",{appareil:99,ordre:"on"}],["temperature non activee",{appareil:1,ordre:"temp",valeur:20}],["mode sur telldus",{appareil:4,ordre:"mode",mode:"eco"}],["volet",{appareil:"volet",ordre:"on"}]]){plan={actions:[a]};t=await dit("OrdreMets","x");ok("refuse : "+n,t.includes("ne peux pas")&&!ses.attente,t);}
-appels=[];plan={actions:[{appareil:3,ordre:"on"}]};t=await dit("OrdreAllume","entrée");ok("bouton",t.startsWith("Je lance : allume entrée"),t);t=await dit("AMAZON.YesIntent");ok("telldus",ordres()[0][0].endsWith("turnOn?id=7"),t);
-plan={actions:[{appareil:4,ordre:"dim",valeur:50}]};t=await dit("OrdreRegle","x");appels=[];await dit("AMAZON.YesIntent");ok("variateur",ordres()[0][0].endsWith("dim?id=8&level=127"),t);
+appels=[];plan={actions:[{appareil:4,ordre:"on"}]};t=await dit("OrdreAllume","entrée");ok("bouton",t.startsWith("Je lance : allume entrée"),t);t=await dit("AMAZON.YesIntent");ok("telldus",ordres()[0][0].endsWith("turnOn?id=7"),t);
+plan={actions:[{appareil:5,ordre:"dim",valeur:50}]};t=await dit("OrdreRegle","x");appels=[];await dit("AMAZON.YesIntent");ok("variateur",ordres()[0][0].endsWith("dim?id=8&level=127"),t);
 plan={actions:[{appareil:1,ordre:"off"}]};await dit("OrdreEteins","x");kv.fiches=JSON.stringify([]);appels=[];t=await dit("AMAZON.YesIntent");ok("tableau change entre-temps",ordres().length===0,t);
 const N=Array.from({length:12},(_,i)=>rad("z"+i,"radiateur "+i));await post({fiches:N},"/tableau");plan={actions:N.map((_,i)=>({appareil:i+1,ordre:"mode",mode:"eco"}))};await dit("OrdreMets","tous");lent=1500;appels=[];const d=Date.now();t=await dit("AMAZON.YesIntent");const ms=Date.now()-d;await Promise.all(fond);ok("douze lents : repond avant 7,5 s et termine",ms<7500&&ordres().length===12,ms+" ms "+t);
+
+const T=(id,nom,plus)=>({source:"TELLDUS",id,nom,dire:nom.toLowerCase(),enregistree:true,ordres:["ALLUMER","ETEINDRE"],...plus});
+await post({fiches:[T("21","Volet chambre"),T("22","Volet bureau",{inverse:true}),T("23","Portail"),T("24","Z Alarme",{dire:"alarme maison"}),T("25","Store",{ordres:["MONTER","DESCENDRE","ARRETER"]}),T("26","Lampe")]},"/tableau");ses={};appels=[];
+const essaie=async(v,verbe,l)=>{plan={actions:l};return dit("Ordre"+verbe,v)};
+t=await essaie("les volets","Ouvre",[{appareil:1,ordre:"on"},{appareil:2,ordre:"off"}]);ok("volets, dont un inverse",t.startsWith("J'ouvre 2 appareils : volet chambre et volet bureau. Tu confirmes ?")&&ordres().length===0,t);
+t=await dit("AMAZON.YesIntent");ok("volets : un seul oui",ordres().map(x=>x[0].split("device/")[1]).sort().join()==="turnOff?id=22,turnOn?id=21",t);
+appels=[];t=await essaie("le portail","Ouvre",[{appareil:3,ordre:"on"}]);ok("portail",t.startsWith("J'actionne : portail"),t);await dit("AMAZON.NoIntent");
+t=await essaie("le store","Descends",[{appareil:5,ordre:"down"}]);ok("store",t.startsWith("Je ferme : store"),t);await dit("AMAZON.YesIntent");ok("store part",ordres()[0][0].endsWith("device/down?id=25"));
+appels=[];t=await essaie("l'alarme","Desactive",[{appareil:4,ordre:"off"}]);ok("alarme : question",t.startsWith("Je désactive : alarme maison. Tu confirmes ?"),t);
+t=await dit("AMAZON.YesIntent");ok("alarme : rien au premier oui",ordres().length===0&&t.includes("deuxième fois"),t);
+t=await dit("AMAZON.NoIntent");ok("alarme : non au second",ordres().length===0,t);t=await dit("AMAZON.YesIntent");ok("alarme : oui apres non",ordres().length===0,t);
+await essaie("l'alarme","Desactive",[{appareil:4,ordre:"off"}]);await dit("AMAZON.YesIntent");ses.attente.quand-=61000;await dit("AMAZON.YesIntent");ok("alarme : second oui trop tard",ordres().length===0);
+await essaie("l'alarme","Desactive",[{appareil:4,ordre:"off"}]);await dit("AMAZON.YesIntent");t=await dit("AMAZON.YesIntent");ok("alarme : part au second oui",ordres().length===1&&ordres()[0][0].endsWith("turnOff?id=24"),t);
+ses={};appels=[];t=await essaie("tout","Eteins",[{appareil:4,ordre:"off"},{appareil:6,ordre:"off"}]);ok("tout eteindre ne touche pas l'alarme",t.startsWith("J'éteins : lampe."),t);
+const v=async e=>(await post({request:{type:"LaunchRequest"}},"",{...env,...e})).response.outputSpeech;
+ok("voix au choix",(await v({VOIX:"mathieu",ACCUEIL:"Oui & non"})).ssml==='<speak><voice name="Mathieu">Oui &amp; non</voice></speak>');ok("voix inconnue : voix normale",(await v({VOIX:"Zut"})).type==="PlainText");

@@ -271,6 +271,62 @@
             "arrêter {phrase}",
             "d'arrêter {phrase}"
           ]
+        },
+        {
+          "name": "OrdreRemonte",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "remonte {phrase}",
+            "remonter {phrase}",
+            "de remonter {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreDescends",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "descends {phrase}",
+            "descendre {phrase}",
+            "de descendre {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreArme",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "arme {phrase}",
+            "armer {phrase}",
+            "d'armer {phrase}"
+          ]
+        },
+        {
+          "name": "OrdreDesarme",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "désarme {phrase}",
+            "désarmer {phrase}",
+            "de désarmer {phrase}"
+          ]
         }
       ],
       "types": []
