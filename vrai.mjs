@@ -1,12 +1,16 @@
+// Aucun ordre ne peut partir : toute adresse de commande est bloquee avant l'envoi
 import fs from "fs";
-const l=[],z=n=>new Promise(f=>setTimeout(f,n));
-const T={headers:{Authorization:"Bearer "+process.env.TE.trim()}},G=async u=>{try{const r=await fetch("https://pa-api.telldus.com/oauth2/"+u,T);return await r.json()}catch(e){return{error:e.message}}};
-const h=t=>new Date(t*1000).toLocaleString("fr-FR",{timeZone:"Europe/Paris"});
-const de=Math.floor(new Date("2026-12-27T21:00:00Z")/1000),a=Math.floor(Date.now()/1000);
-const d=(await G("devices/list?supportedMethods=951")).device||[];
-for(const x of d){const j=await G("device/history?id="+x.id+"&from="+de+"&to="+a);
- l.push(x.name+" | methodes "+x.methods+" | etat "+x.state+" | "+(j.error?"ERREUR "+j.error:(j.history||[]).map(e=>h(e.ts)+" etat="+e.state+" origine="+e.origin+" ok="+e.successStatus).join(" ; ")||"rien"));await z(300);}
-const B="https://openapi.tuyaeu.com/v1.0/end-user/devices/",H={headers:{Authorization:"Bearer "+process.env.TU.trim()}};
-const L=async u=>{for(let i=0;i<5;i++){const j=await(await fetch(u,H)).json();if(j.success!==false)return j;await z(1500)}return{}};
-for(const x of ((await L(B+"all")).result||{}).devices||[]){const r=(await L(B+x.device_id+"/detail")).result||{},p={...(r.properties||{})};for(const k in p)if(String(p[k]).length>25)delete p[k];l.push("TUYA "+x.name+" | "+r.online+" | "+JSON.stringify(p));await z(400);}
-fs.writeFileSync("/tmp/s.json",JSON.stringify(l));
+const vrai=globalThis.fetch,bloques=[];
+globalThis.fetch=async(u,o)=>{u=String(u);if(/properties\/issue|\/device\//.test(u)||(o?.method==="POST"&&!u.startsWith("https://api.anthropic.com/"))){bloques.push(u.replace(/devices\/[^/]+/,"devices/…")+" "+(o?.body||""));return Response.json({success:true,status:"success"})}return vrai(u,o)};
+const w=(await import("./optimus.mjs")).default,l=[],log=console.log;console.log=()=>{};
+const TU=process.env.TU.trim(),B="https://openapi.tuyaeu.com/v1.0/end-user/devices/",d=(await(await vrai(B+"all",{headers:{Authorization:"Bearer "+TU}})).json()).result.devices;
+const rad=d.filter(x=>x.category==="wk").map(x=>({source:"TUYA",id:x.device_id,nom:x.name,dire:x.name.toLowerCase(),enregistree:true,ordres:["ALLUMER","ETEINDRE","MODE","TEMPERATURE"],codes:{ALLUMER:"switch",MODE:"mode",TEMPERATURE:"temp_set"},modes:["hot","eco","cold","comfortable1","comfortable2","auto"],bornes:{TEMPERATURE:[5,35,0]}}));
+const t2=(await(await vrai("https://pa-api.telldus.com/oauth2/devices/list?supportedMethods=951",{headers:{Authorization:"Bearer "+process.env.TE.trim()}})).json()).device.filter(x=>!/^Z/.test(x.name)).map(x=>({source:"TELLDUS",id:x.id,nom:x.name,dire:x.name.toLowerCase().replace(/^(.*) on$/,"allume $1").replace(/^(.*) off$/,"éteins $1"),enregistree:true,ordres:["ALLUMER","ETEINDRE"]}));
+const kv={fiches:JSON.stringify([])};
+const env={CODE:"essai-essai-essai-1",TUYA:TU,TELLDUS:process.env.TE,CLAUDE:process.env.CL,SURNOMS:"Continental = Cannes",TABLEAU:{get:async k=>JSON.parse(kv[k]),put:async(k,v)=>{kv[k]=v}}};
+const post=async(b,ch="")=>(await w.fetch(new Request("https://x/"+env.CODE+ch,{method:"POST",body:JSON.stringify(b)}),env,{waitUntil(){}})).json();
+l.push(JSON.stringify(await post({fiches:[...rad,...t2]},"/tableau")));
+let s={};const dit=async(n,v)=>{const t=Date.now(),r=await post({session:{attributes:s},request:{type:"IntentRequest",intent:{name:n,slots:v?{phrase:{value:v}}:{}}}});s=r.sessionAttributes||{};l.push(n+" "+(v||"")+" => "+r.response.outputSpeech.text+" | "+(Date.now()-t)+" ms")};
+await dit("OrdreAllume","le radiateur du salon en hors gel");await dit("AMAZON.NoIntent");
+for(const [n,v] of [["OrdreMets","le radiateur de la lingerie en éco"],["OrdreMets","tous les radiateurs en éco"],["OrdreEteins","le chauffage de la cuisine"],["OrdreMets","le radiateur de la chambre en confort"],["DemandeIntent","rose"],["OrdreAllume","la lumière du séjour"],["OrdreOuvre","les volets"],["OrdreMets","le radiateur du bureau à 20 degrés"],["DemandeIntent","la température du salon"],["DemandeIntent","passer le radiateur du bureau en confort moins 1"]]){await dit(n,v);if(v!=="le radiateur de la chambre en confort"&&s.attente)await dit("AMAZON.NoIntent")}
+l.push("bloques "+JSON.stringify(bloques));console.log=log;fs.writeFileSync("/tmp/s.json",JSON.stringify(l));
