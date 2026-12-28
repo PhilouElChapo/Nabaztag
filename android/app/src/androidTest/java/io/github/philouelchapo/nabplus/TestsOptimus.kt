@@ -12,7 +12,7 @@ import org.junit.Test
 /** Un Tuya qui refuse quand on va trop vite, et l'envoi du tableau a Optimus. */
 class TestsOptimus {
     private val c = InstrumentationRegistry.getInstrumentation().targetContext
-    private val modele = """{"success":true,"result":{"model":"{\\"services\\":[{\\"properties\\":[{\\"code\\":\\"switch\\",\\"accessMode\\":\\"rw\\",\\"typeSpec\\":{\\"type\\":\\"bool\\"}}]}]}"}}"""
+    private val modele = """{"success":true,"result":{"model":"{\"services\":[{\"properties\":[{\"code\":\"switch\",\"accessMode\":\"rw\",\"typeSpec\":{\"type\":\"bool\"}}]}]}"}}"""
     private val vite = """{"success":false,"code":1199,"msg":"your requests are too frequent"}"""
     private fun liste(n: Int, total: Int) = """{"success":true,"result":{"total":$total,"devices":[${(1..n).joinToString { """{"device_id":"d$it","name":"Prise $it"}""" }}]}}"""
 
