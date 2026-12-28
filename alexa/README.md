@@ -13,11 +13,18 @@ Une skill Alexa personnelle, hébergée gratuitement sur un Worker Cloudflare : 
 | `CLAUDE` | secret | clef Claude |
 | `TUYA`, `TELLDUS` | secrets | jetons, selon ce qu'on utilise |
 | `SURNOMS`, `ACCUEIL` | texte, facultatifs | autres noms des lieux, phrase d'accueil |
-| `VOIX` | texte, facultatif | `Mathieu`, `Celine` ou `Lea` à la place de la voix d'Alexa |
+| `VOIX` | texte, facultatif | `Mathieu`, `Celine` ou `Lea` à la place de la voix d'Alexa, ou `HAL` |
+| `GEMINI` | secret, pour `HAL` | clef Gemini |
+| `VOIX_GEMINI` | texte, pour `HAL` | numéro `voice_…` d'une voix créée avec la même clef, ou le nom d'une voix de Gemini (`Charon` sans réglage) |
+| `PRENOM` | texte, facultatif | dit dans la phrase d'accueil de `HAL` |
 | `TABLEAU` | liaison KV | reçoit le tableau de l'appli |
 
 Seuls les appareils enregistrés dans le tableau sont commandés. Tous demandent un « oui » ; une alarme en demande deux, et seulement si elle est nommée. Une confirmation à la voix peut être donnée par n'importe qui dans la pièce : n'enregistre pas un appareil que tu ne veux pas ouvrir ainsi.
 
 Attention : le simulateur de la console Alexa agit sur la vraie maison, comme une enceinte. Une phrase que la skill ne prend pas est traitée par Alexa elle-même.
 
-Essais, avec de faux appareils : `node essais/capteurs.mjs` et `node essais/ordres.mjs`.
+## La voix HAL
+
+Claude écrit la réponse, Gemini la dit phrase par phrase, le Worker adoucit le son et Alexa enchaîne les phrases. Dans la console Alexa, active « Alexa Presentation Language » (Build, Interfaces), puis « Save » et « Build skill » : sans cela, Alexa refuse les sons. Si Gemini est trop lent ou en panne, la voix Mathieu dit la même réponse. L'offre gratuite de Cloudflare prévoit 10 ms de calcul par demande : le premier son après une pause peut la dépasser un peu.
+
+Essais, avec de faux appareils : `node essais/capteurs.mjs`, `node essais/ordres.mjs` et `node essais/hal.mjs`.

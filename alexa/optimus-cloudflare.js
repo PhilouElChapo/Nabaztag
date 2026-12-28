@@ -1,6 +1,7 @@
 // Optimus : lit les capteurs Tuya et Telldus, et commande les appareils du tableau envoye par l'appli Nabaztag+.
 // Un ordre ne part que de la fonction confirmer(), appelee seulement quand la personne repond « oui » a la question posee juste avant.
-// Secrets a saisir dans Cloudflare : CODE, CLAUDE, TUYA, TELLDUS. Facultatifs : SURNOMS et ACCUEIL, en texte libre ; VOIX : Mathieu, Celine ou Lea.
+// Secrets a saisir dans Cloudflare : CODE, CLAUDE, TUYA, TELLDUS. Facultatifs : SURNOMS et ACCUEIL, en texte libre ; VOIX : Mathieu, Celine, Lea ou HAL.
+// Voix HAL : secret GEMINI, texte PRENOM, et texte VOIX_GEMINI (numero voice_… de la voix creee avec la meme clef Gemini).
 // Espace de stockage (KV) a relier sous le nom TABLEAU.
 const REGIONS = { AY: "openapi.tuyacn.com", AZ: "openapi.tuyaus.com", EU: "openapi.tuyaeu.com", IN: "openapi.tuyain.com", UE: "openapi-ueaz.tuyaus.com", WE: "openapi-weaz.tuyaeu.com" };
 const CAPTEURS_TUYA = ["wsdcg"];                          // capteurs de temperature et d'humidite
@@ -9,6 +10,7 @@ const nombre = n => n.toFixed(1).replace(/\.0$/, "").replace(".", ",");
 const ALARME = /alarme|sir[èe]ne/i;
 const VOIX = { mathieu: "Mathieu", celine: "Celine", céline: "Celine", lea: "Lea", léa: "Lea" };
 let voix = "";
+const SONS = {};                                           // phrases enregistrees d'avance (mp3 en base64) : bonjour, dave
 const VERBES = { Allume: "allume", Eteins: "éteins", Coupe: "coupe", Mets: "mets", Passe: "passe", Regle: "règle", Baisse: "baisse", Monte: "monte", Active: "active", Desactive: "désactive", Ouvre: "ouvre", Ferme: "ferme", Lance: "lance", Arrete: "arrête", Remonte: "remonte", Descends: "descends", Arme: "arme", Desarme: "désarme" };
 const vus = new Map(), modeles = new Map();
 let listeQuand = 0;
@@ -16,10 +18,216 @@ let garde = { quand: 0, capteurs: [], pannes: [] };
 
 const parole = t => voix ? { type: "SSML", ssml: '<speak><voice name="' + voix + '">' + t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</voice></speak>" } : { type: "PlainText", text: t };
 
-function reponse(texte, attendre, relance) {
-  const r = { outputSpeech: parole(texte), shouldEndSession: !attendre };
-  if (relance) r.reprompt = { outputSpeech: parole(relance) };      // rouvre le micro une seconde fois
-  return Response.json({ version: "1.0", response: r });
+// ---- la voix HAL : Gemini dit chaque phrase, le son est adouci ici, Alexa l'enchaine. Si un son manque a l'heure, Mathieu parle a sa place.
+
+const DAVE = "Je suis désolé Dave, j'ai bien peur de ne pas pouvoir faire ça.";
+const HZ = 16000, LIMITE = 7300;                           // Alexa coupe a 8 secondes
+const memoire = new Map();
+const UNITES = "zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit dix-neuf".split(" ");
+const DIZAINES = ["", "", "vingt", "trente", "quarante", "cinquante", "soixante", "soixante", "quatre-vingt", "quatre-vingt"];
+
+function lettres(n) {
+  if (n < 20) return UNITES[n];
+  if (n >= 1000) return n >= 1000000 ? String(n) : (n < 2000 ? "" : lettres(Math.floor(n / 1000)).replace(/quatre-vingts$/, "quatre-vingt").replace(/cents$/, "cent") + " ") + "mille" + (n % 1000 ? " " + lettres(n % 1000) : "");
+  if (n >= 100) { const c = Math.floor(n / 100), x = n % 100; return (c > 1 ? UNITES[c] + " " : "") + "cent" + (x ? " " + lettres(x) : c > 1 ? "s" : ""); }
+  const d = Math.floor(n / 10), x = n % 10;
+  if (d === 7 || d === 9) return DIZAINES[d] + (n === 71 ? " et onze" : "-" + UNITES[10 + x]);
+  return DIZAINES[d] + (x === 0 ? (d === 8 ? "s" : "") : x === 1 && d < 8 ? " et un" : "-" + UNITES[x]);
+}
+
+/** « 8,3 degrés » devient « huit degrés trois », et « 9,5 degrés » « neuf degrés et demi ». */
+function enLettres(t) {
+  const n = x => lettres(Number(x));
+  return t.replace(/°\s*C?(?![a-z])/g, " degrés").replace(/\s*%/g, " pour cent")
+    .replace(/(^|[^\d\wà-ÿ])[-−](?=\d)/g, "$1moins ")
+    .replace(/(\d+)[.,](\d+)\s*degrés?/g, (_, a, b) => n(a) + (a > 1 ? " degrés " : " degré ") + (b === "5" ? "et demi" : n(b)))
+    .replace(/(\d+)[.,](\d+)/g, (_, a, b) => n(a) + " virgule " + n(b))
+    .replace(/(\d{1,2})\s*h\s*(\d{2})(?!\d)/g, (_, a, b) => (a === "1" ? "une heure" : n(a) + " heures") + (Number(b) ? " " + n(b) : ""))
+    .replace(/(?<![\d-])1 (heure|minute|fenêtre|porte|lampe|alarme|pièce)/g, "une $1")
+    .replace(/\d+/g, x => n(x)).replace(/ {2,}/g, " ");
+}
+
+const VOUS = [["Tu confirmes une deuxième fois ?", "Confirmez-vous une seconde fois ?"], ["Tu confirmes ?", "Confirmez-vous ?"], ["D'accord, je ne fais rien.", "Bien. Je ne ferai rien."], ["D'accord.", "Bien."],
+  ["Je n'ai pas encore ton tableau d'appareils. Envoie-le depuis l'appli du lapin, onglet Maison.", "Je n'ai pas encore votre tableau d'appareils. Envoyez-le depuis l'application du lapin."],
+  ["Vérifie les clefs", "Vérifiez les clefs"], ["vérifie tes appareils", "vérifiez vos appareils"], ["réessaie", "réessayez"], ["Répète ?", "Répétez, je vous prie."], ["Dis par exemple", "Dites par exemple"],
+  ["Hors ligne : ", "Sont hors ligne : "], ["Il est hors ligne : ", "Est hors ligne : "], ["Ça n'a pas marché", "Cela n'a pas fonctionné"],
+  ["L'ordre est envoyé, mais l'appareil ne l'a pas encore confirmé.", "L'appareil n'a pas confirmé l'ordre. Vérifiez-le, je vous prie."]];
+const enHal = t => enLettres(VOUS.reduce((x, [a, b]) => x.replace(a, b), t));
+const phrases = t => enHal(t).split(/(?<=[.?!…])\s+/).map(x => x.trim()).filter(x => /[a-zà-ÿ]/i.test(x));
+// celles qui reviennent souvent restent gardees un mois ; les autres une heure
+const COURANTE = t => t.length < 45 && !/ degré/.test(t);
+
+const b64 = o => { let s = ""; for (const x of o) s += String.fromCharCode(x); return btoa(s); };
+const octets = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const url64 = t => b64(new TextEncoder().encode(t)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function sceau(texte, env) {
+  const c = await crypto.subtle.importKey("raw", new TextEncoder().encode((env.CODE || "").trim()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", c, new TextEncoder().encode("son1|" + voixHal(env) + "|" + texte)))].slice(0, 16).map(x => x.toString(16).padStart(2, "0")).join("");
+}
+const voixHal = env => (env.VOIX_GEMINI || "Charon").trim();
+const garder = (k, v) => { memoire.set(k, v); if (memoire.size > 24) memoire.delete(memoire.keys().next().value); return v; };
+
+/** Demande la phrase a Gemini et garde sa reponse telle quelle. */
+async function fabriquer(texte, k, env) {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+        method: "POST", signal: AbortSignal.timeout(9000), headers: { "x-goog-api-key": (env.GEMINI || "").trim(), "content-type": "application/json" },
+        body: JSON.stringify({ model: env.MODELE_VOIX || "gemini-3.8-flash-tts", input: [{ type: "user_input", content: [{ type: "text", text: texte }] }], response_format: { type: "audio" }, generation_config: { speech_config: [{ voice: voixHal(env) }] } })
+      });
+      const o = await r.arrayBuffer();
+      if (!r.ok || o.byteLength < 5000) throw new Error("Gemini : erreur " + r.status + " " + new TextDecoder().decode(o.slice(0, 200)));
+      garder(k, o);
+      if (env.TABLEAU) await env.TABLEAU.put("son:" + k, o, { expirationTtl: COURANTE(texte) ? 2592000 : 3600 });
+      return o;
+    } catch (e) { if (i >= 1 || /erreur 4/.test(e.message)) throw e; }
+  }
+}
+
+async function son(texte, env, cherche) {
+  const k = await sceau(texte, env);
+  if (memoire.has(k)) return { k, o: memoire.get(k) };
+  if (cherche && env.TABLEAU) { const o = await env.TABLEAU.get("son:" + k, "arrayBuffer"); if (o) return { k, o: garder(k, o) }; }
+  return { k, o: await fabriquer(texte, k, env) };
+}
+
+// Le son est traite par petits morceaux : Cloudflare compte le temps de calcul, et une petite fonction rappelee souvent y est bien plus rapide.
+
+const energie = (s, i, f) => { let x = 0; for (; i < f; i++) x += s[i] * s[i]; return x; };
+const ressemblance = (s, i, l) => { let c = 0, z = 1; for (let k = i; k < i + 160; k += 5) { const v = s[k - l]; c += s[k] * v; z += v * v; } return c / Math.sqrt(z); };
+const copier = (s, a, x, w, n) => { for (let k = 0; k < n; k++) x[w + k] = s[a + k]; };
+const fondre = (s, a, l, x, w) => { for (let k = 0; k < 160; k++) x[w + k] = s[a + k] + (s[a + k - l] - s[a + k]) * k / 160; };
+
+/** Coefficients d'un filtre simple : coupe-bas, coupe-haut ou bosse. */
+function filtre(type, hz, Q, dB) {
+  const o = 2 * Math.PI * hz / HZ, c = Math.cos(o), al = Math.sin(o) / 2 / Q, A = 10 ** (dB / 40);
+  const [b0, b1, b2, a0, a2] = type === "bas" ? [(1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, 1 - al] : type === "haut" ? [(1 + c) / 2, -1 - c, (1 + c) / 2, 1 + al, 1 - al] : [1 + al * A, -2 * c, 1 - al * A, 1 + al / A, 1 - al / A];
+  return Float64Array.of(b0 / a0, b1 / a0, b2 / a0, -2 * c / a0, a2 / a0, 0, 0);
+}
+function filtrer(x, i, f, c) {
+  const b0 = c[0], b1 = c[1], b2 = c[2], a1 = c[3], a2 = c[4]; let u = c[5], v = c[6];
+  for (; i < f; i++) { const d = x[i], y = b0 * d + u; u = b1 * d - a1 * y + v; v = b2 * d - a2 * y; x[i] = y; }
+  c[5] = u; c[6] = v;
+}
+
+/** Suit le niveau de la voix : montee en 10 ms, descente en 100 ms. */
+function serrer(x, i, f, niveau) {
+  for (; i < f; i++) { const t = x[i], a = t < 0 ? -t : t; niveau += (a - niveau) * (a > niveau ? 0.00623 : 0.000625); }
+  return niveau;
+}
+/** Compression douce ; les cretes sont arrondies au lieu d'etre ecretees. */
+function sortir(x, i, f, r, g0, g1) {
+  const n = f - i;
+  for (let k = 0; k < n; k++) { let t = x[i + k] * (g0 + (g1 - g0) * k / n); const a = t < 0 ? -t : t; if (a > 0.6) t = (t < 0 ? -1 : 1) * (0.88 - 0.0784 / (a - 0.32)); r[i + k] = t * 32767; }
+}
+
+/** Coupe les blancs, met au niveau, ralentit de 4 % sans changer la hauteur, puis filtre comme un haut-parleur de cabine. */
+function adoucir(s) {
+  const n0 = s.length; let a = 0, b = n0 - 1;
+  while (a < b && s[a] < 200 && s[a] > -200) a++;
+  while (b > a && s[b] < 200 && s[b] > -200) b--;
+  a = Math.max(0, a - 1280); b = Math.min(n0, b + 1920);
+  let e = 0, m = 0;
+  for (let i = a; i + 320 <= b; i += 320) { const x = energie(s, i, i + 320) / 320; if (x > 160000) { e += x; m++; } }
+  const n = b - a, x = new Float32Array(Math.ceil(n * 1.06) + 400);
+  // ralenti : de temps en temps, une periode de la voix est redite, avec un fondu
+  let q = 0, w = 0, dette = 0;
+  while (q < n) {
+    const c = Math.min(600, n - q);
+    copier(s, a + q, x, w, c); q += c; w += c; dette += c / 24;
+    if (dette < 80 || q + 560 > n || q < 560) continue;
+    let mieux = -1e30, L = 64;
+    for (let l = 64; l <= 260; l += 4) { const k = ressemblance(s, a + q, l); if (k > mieux) { mieux = k; L = l; } }
+    for (let l = L - 3; l <= L + 3; l++) { const k = ressemblance(s, a + q, l); if (k > mieux) { mieux = k; L = l; } }
+    fondre(s, a + q, L, x, w); w += 160; q += 160 - L; dette -= L;
+  }
+  const g = 3000 / 32768 / Math.sqrt(m ? e / m : 160000), r = new Int16Array(w), F = [filtre("haut", 170, 0.707, 0), filtre("bas", 4400, 0.707, 0), filtre("bosse", 2000, 1.8, 2)];
+  for (let i = 0; i < 640 && i < w; i++) x[i] *= (i / 640) ** 2 * (3 - i / 320);
+  for (let i = 0; i < 960 && i < w; i++) x[w - 1 - i] *= (i / 960) ** 2 * (3 - i / 480);
+  let niveau = 0, gain = 3.3 * g;
+  for (let i = 0; i < w; i += 32) {
+    const f = Math.min(w, i + 32);
+    filtrer(x, i, f, F[0]); filtrer(x, i, f, F[1]); filtrer(x, i, f, F[2]);
+    niveau = serrer(x, i, f, niveau);
+    const h = niveau * g, suivant = 3.3 * g * (h > 0.158 ? Math.pow(h / 0.158, -0.6) : 1);
+    sortir(x, i, f, r, gain, suivant); gain = suivant;
+  }
+  return r;
+}
+
+function wav(s) {
+  const o = new Uint8Array(44 + s.length * 2), v = new DataView(o.buffer), t = (p, x) => { for (let i = 0; i < 4; i++) o[p + i] = x.charCodeAt(i); };
+  t(0, "RIFF"); v.setUint32(4, 36 + s.length * 2, true); t(8, "WAVE"); t(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, HZ, true); v.setUint32(28, HZ * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); t(36, "data"); v.setUint32(40, s.length * 2, true);
+  o.set(new Uint8Array(s.buffer, s.byteOffset, s.length * 2), 44); return o;
+}
+
+/** Retrouve le son dans la reponse de Gemini. L'etiquette ajoutee apres le son n'est jamais jouee. */
+function ouvrir(brut) {
+  let d = "", taux = HZ;
+  const cherche = x => { if (x && typeof x === "object") { if (typeof x.data === "string" && x.data.length > d.length) { d = x.data; taux = Number(x.sample_rate || (/rate=(\d+)/.exec(x.mime_type || "") || [])[1]) || taux; } Object.values(x).forEach(cherche); } };
+  cherche(JSON.parse(new TextDecoder().decode(brut)));
+  const o = atob(d), long = p => (o.charCodeAt(p) | o.charCodeAt(p + 1) << 8 | o.charCodeAt(p + 2) << 16) + o.charCodeAt(p + 3) * 16777216;
+  let p = 0, fin = o.length;
+  if (o.startsWith("RIFF")) {
+    p = 12; taux = long(24);
+    while (p + 8 < o.length && o.slice(p, p + 4) !== "data") p += 8 + long(p + 4);
+    fin = Math.min(o.length, p + 8 + long(p + 4)); p += 8;
+  }
+  const pas = taux / HZ, r = new Int16Array(Math.max(0, Math.floor(((fin - p) >> 1) / pas) - 1));
+  for (let i = 0; i < r.length; i += 512) echantillons(o, p, pas, r, i, Math.min(r.length, i + 512));
+  return r;
+}
+
+/** Lit un morceau du son en le ramenant a 16 kHz. */
+function echantillons(o, p, pas, r, i, f) {
+  for (; i < f; i++) {
+    const x = i * pas, k = x | 0, q = p + 2 * k, u = (o.charCodeAt(q) | o.charCodeAt(q + 1) << 8) << 16 >> 16;
+    r[i] = x === k ? u : u + (((o.charCodeAt(q + 2) | o.charCodeAt(q + 3) << 8) << 16 >> 16) - u) * (x - k);
+  }
+}
+
+/** L'adresse de chaque son porte un sceau : sans le CODE, personne ne peut faire dire une autre phrase. */
+async function servir(request, env) {
+  const p = new URL(request.url).pathname.split("/"), h = { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600" };
+  const fixe = SONS[(p[2] || "").replace(/\.mp3$/, "")];
+  if (fixe && p.length === 3) return new Response(octets(fixe), { headers: { ...h, "Content-Type": "audio/mpeg" } });
+  let texte = "";
+  try { texte = new TextDecoder().decode(octets((p[3] || "").replace(/\.wav$/, "").replace(/-/g, "+").replace(/_/g, "/"))); } catch (e) { /* adresse abimee */ }
+  if (!texte || (env.CODE || "").trim().length < 16 || p[2] !== await sceau(texte, env)) return new Response("Refusé", { status: 403 });
+  try { return new Response(wav(adoucir(ouvrir((await son(texte, env, true)).o))), { headers: { ...h, "Content-Type": "audio/wav" } }); } catch (e) { console.log("Son : " + e.message); return new Response("Son absent", { status: 502 }); }
+}
+
+const joue = (sources, jeton) => ({ type: "Alexa.Presentation.APLA.RenderDocument", token: jeton, document: { version: "0.91", type: "APLA", mainTemplate: { items: [{ type: "Sequencer", items: sources.map(x => typeof x === "number" ? { type: "Silence", duration: x } : { type: "Audio", source: x }) }] } } });
+
+/** Fabrique la reponse envoyee a Alexa. m : texte, dave (la phrase celebre avant), seul (elle suffit), son (phrase enregistree), ouvert, relance, attributs. */
+async function rendre(m, c) {
+  const r = { shouldEndSession: !m.ouvert }, sortie = () => Response.json({ version: "1.0", ...(m.attributs ? { sessionAttributes: m.attributs } : {}), response: r });
+  const base = c.origine + "/son/";
+  if (c.hal) try {
+    const suite = [], attente = [];
+    const dis = (l, x) => { l.push(l.length ? (/\?$/.test(x) ? 520 : 420) : 300, x); const i = l.length - 1; attente.push(son(x, c.env, COURANTE(x)).then(z => { l[i] = base + z.k + "/" + url64(x) + ".wav"; })); };
+    const connue = (l, k, x) => { if (SONS[k]) l.push(base + k + ".mp3"); else phrases(x).forEach(y => dis(l, y)); };
+    if (m.son) connue(suite, m.son, m.texte);
+    if (m.dave) { connue(suite, "dave", DAVE); if (!m.seul) suite.push(250); }
+    if (!m.son && !(m.dave && m.seul)) phrases(m.texte).forEach(x => dis(suite, x));
+    const encore = [];
+    if (m.relance) { connue(encore, "dave", DAVE); if (m.relance !== true) { encore.push(250); phrases(m.relance).forEach(x => dis(encore, x)); } }
+    const tout = Promise.all(attente);
+    tout.catch(() => {});
+    c.fond(Promise.allSettled(attente));
+    let minuteur;
+    await Promise.race([tout, new Promise((_, non) => { minuteur = setTimeout(() => non(new Error("voix trop lente")), Math.max(0, LIMITE - (Date.now() - c.depart))); })]).finally(() => clearTimeout(minuteur));
+    r.directives = [joue(suite, "optimus")];
+    if (encore.length) r.reprompt = { directives: [joue(encore, "relance")] };
+    console.log("HAL : prêt en " + (Date.now() - c.depart) + " ms");
+    return sortie();
+  } catch (e) { console.log("HAL remplacé par la voix de secours : " + e.message); }
+  // sans HAL, ou s'il n'est pas pret
+  const dit = x => parole(c.style ? enHal(x) : x);
+  r.outputSpeech = dit(c.style && m.dave ? DAVE + (m.seul ? "" : " " + m.texte) : m.texte);
+  if (m.relance) r.reprompt = { outputSpeech: dit(c.style ? DAVE + (m.relance === true ? "" : " " + m.relance) : "Je t'écoute toujours.") };
+  return sortie();
 }
 
 async function lire(url, clef, corps) {
@@ -200,15 +408,16 @@ function question(actions, fiches) {
   return t[0].toUpperCase() + t.slice(1) + ". Tu confirmes ?";
 }
 
-function consigne(phrase, avant, env, mesures, tab) {
+function consigne(phrase, avant, env, mesures, tab, style) {
   const l = tab.fiches.map((f, i) => (i + 1) + " = « " + f.dire + " » [" + permis(f).map(o => o === "mode" ? "mode : " + f.modes.map(m => m + "=" + nomMode(m, f)).join(", ") : !bouton(f) && JE[geste(o, f)] ? o + "=" + geste(o, f) : o).join(" ; ") + "]").join("\n");
-  return "Tu es Optimus, l'assistant vocal d'une maison. Tu tutoies. Ta réponse sera lue à voix haute par une enceinte.\n" +
+  return (style ? "Tu es l'ordinateur d'une maison, dans l'esprit d'un ordinateur de bord des années 1960 : français soutenu et sobre, courtoisie froide, calme parfait, vouvoiement. Jamais d'exclamation, d'émotion ni de familiarité. Des phrases brèves. Ta réponse sera lue à voix haute.\n" : "Tu es Optimus, l'assistant vocal d'une maison. Tu tutoies. Ta réponse sera lue à voix haute par une enceinte.\n") +
     (mesures ? "Mesures des capteurs, à l'instant :\n" + mesures.capteurs.map(x => "- " + x).join("\n") + "\n" + (mesures.pannes.length ? "Illisibles pour l'instant : les capteurs " + mesures.pannes.join(" et ") + ".\n" : "") : "") +
     (l ? "Appareils que tu peux commander, avec ce que la personne dit pour chacun :\n" + l + "\n" : "Aucun appareil n'est réglé : dis-le si on te demande une commande.\n") +
     (env.SURNOMS ? "Surnoms utilisés dans cette maison : " + env.SURNOMS + "\n" : "") +
     avant.map((e, i) => (i === avant.length - 1 ? "Juste avant" : "Plus tôt") + ", on t'a dit : « " + e[0] + " ». Tu as répondu : « " + e[1] + " ».\n").join("") +
     "On te dit maintenant : « " + phrase + " »\n" +
-    "Réponds uniquement par ce JSON : {\"dire\":\"ta réponse\",\"actions\":[{\"appareil\":numéro,\"ordre\":\"on|off|dim|up|down|stop|mode|temp\",\"mode\":\"code du mode\",\"valeur\":nombre}]}\n" +
+    "Réponds uniquement par ce JSON : {\"dire\":\"ta réponse\",\"actions\":[{\"appareil\":numéro,\"ordre\":\"on|off|dim|up|down|stop|mode|temp\",\"mode\":\"code du mode\",\"valeur\":nombre}]" + (style ? ",\"impossible\":false" : "") + "}\n" +
+    (style ? "« impossible » vaut true seulement si tu ne peux pas répondre ou obéir. Dans ce cas, « dire » donne seulement la cause, en une phrase, sans t'excuser.\n" : "") +
     "Pour une question : « actions » reste vide et « dire » répond en français, directement, en deux phrases courtes au plus, sans liste ni symbole, avec exactement les valeurs ci-dessus. " +
     "Réponds seulement à ce qui est demandé, sans parler des autres capteurs. Une question courte, comme « et l'humidité », porte sur la pièce et le lieu de la question posée juste avant, pas des plus anciennes. " +
     "Si le nom d'une pièce existe dans plusieurs lieux et que la demande ne précise pas, donne chacun. S'il n'y a pas de capteur correspondant, dis-le simplement.\n" +
@@ -218,17 +427,18 @@ function consigne(phrase, avant, env, mesures, tab) {
 }
 
 /** Rend ce qu'il faut dire et, pour une commande, les actions qui attendent le « oui ». */
-async function comprendre(phrase, avant, env, depart, ordre) {
+async function comprendre(phrase, avant, env, depart, ordre, style) {
   const [tab, mesures] = await Promise.all([tableau(env), ordre ? null : capteurs(env)]);
-  if (ordre && !tab.envoye) return { dire: "Je n'ai pas encore ton tableau d'appareils. Envoie-le depuis l'appli du lapin, onglet Maison." };
-  if (mesures && !mesures.capteurs.length && !tab.fiches.length) return { dire: mesures.pannes.length ? "Je n'arrive pas à lire les capteurs " + mesures.pannes.join(" et ") + "." : "Je n'ai trouvé aucun capteur. Vérifie les clefs dans Cloudflare." };
-  const brut = await claude(consigne(phrase, avant, env, mesures, tab), env, depart);
+  if (ordre && !tab.envoye) return { dire: "Je n'ai pas encore ton tableau d'appareils. Envoie-le depuis l'appli du lapin, onglet Maison.", rate: true };
+  if (mesures && !mesures.capteurs.length && !tab.fiches.length) return { dire: mesures.pannes.length ? "Je n'arrive pas à lire les capteurs " + mesures.pannes.join(" et ") + "." : "Je n'ai trouvé aucun capteur. Vérifie les clefs dans Cloudflare.", rate: true };
+  const brut = await claude(consigne(phrase, avant, env, mesures, tab, style), env, depart);
   let o;
-  try { o = JSON.parse(brut.slice(brut.indexOf("{"), brut.lastIndexOf("}") + 1)); } catch (e) { return { dire: /[{}]/.test(brut) || !brut ? "Je n'ai pas bien compris, répète." : brut }; }
+  try { o = JSON.parse(brut.slice(brut.indexOf("{"), brut.lastIndexOf("}") + 1)); } catch (e) { return /[{}]/.test(brut) || !brut ? { dire: "Je n'ai pas bien compris, répète.", rate: true, seul: true } : { dire: brut }; }
   const actions = valider(o.actions, tab.fiches, [...avant.slice(-1).map(e => e[0]), phrase].join(" | "));
   if (actions.length) return { dire: question(actions, tab.fiches), actions, alarme: actions.some(a => alarme(tab.fiches.find(f => f.source + ":" + f.id === a.cle))) };
-  if (Array.isArray(o.actions) && o.actions.length) return { dire: "Je ne peux pas faire ça avec cet appareil." };
-  return { dire: String(o.dire || "").trim() || "Je n'ai pas bien compris, répète." };
+  if (Array.isArray(o.actions) && o.actions.length) return { dire: "Je ne peux pas faire ça avec cet appareil.", rate: true, seul: true };
+  const d = String(o.dire || "").trim();
+  return d ? { dire: d, rate: o.impossible === true } : { dire: "Je n'ai pas bien compris, répète.", rate: true, seul: true };
 }
 
 // ---- execution, apres le « oui »
@@ -249,11 +459,11 @@ async function envoyer(f, a, env) {
 }
 
 /** Seule porte de sortie vers les appareils. */
-async function confirmer(attente, env, ctx, depart) {
+async function confirmer(attente, env, ctx, depart, delai) {
   const { fiches } = await tableau(env);
   // le tableau est relu : un appareil retire ou change entre-temps ne part pas
   const l = attente.actions.map(a => [fiches.find(f => f.source + ":" + f.id === a.cle), a]).filter(([f, a]) => f && permis(f).includes(a.ordre) && (f.source === "TELLDUS" || proprietes(f, a)));
-  if (!l.length) return "Le tableau a changé, je n'ai rien envoyé.";
+  if (!l.length) return { t: "Le tableau a changé, je n'ai rien envoyé.", rate: true };
   const hors = [], rates = [], faits = [];
   let enLigne = new Map();
   if (l.some(([f]) => f.source === "TUYA")) try {
@@ -264,30 +474,33 @@ async function confirmer(attente, env, ctx, depart) {
   const ouvrier = async () => { for (let x; (x = file.shift());) try { faits.push([x[0], await envoyer(x[0], x[1], env)]); } catch (e) { console.log("Echec " + x[0].nom + " : " + e.message); rates.push(x[0].dire); } };
   const tout = Promise.all([ouvrier(), ouvrier()]).then(() => { garde.quand = 0; console.log("Ordres : " + faits.length + " acceptés, " + rates.length + " ratés, " + hors.length + " hors ligne"); });
   ctx.waitUntil(tout);
-  const reste = () => Math.max(0, 6500 - (Date.now() - depart));
+  const reste = () => Math.max(0, delai - (Date.now() - depart));
   await Promise.race([tout, new Promise(f => setTimeout(f, reste()))]);
   const phrases = [];
+  let rate = false;
   const enCours = total - faits.length - rates.length;
-  if (total === 1 && faits.length === 1 && faits[0][0].source === "TUYA" && reste() > 2300) {
+  if (total === 1 && faits.length === 1 && faits[0][0].source === "TUYA" && reste() > 1900) {
     // un seul appareil : on relit son etat avant d'annoncer une reussite
     await new Promise(f => setTimeout(f, 1300));
     try {
       const p = ((await lire(baseTuya(env.TUYA.trim()) + faits[0][0].id.split("#")[0] + "/detail", env.TUYA.trim())).result || {}).properties || {};
-      phrases.push(Object.entries(faits[0][1]).every(([k, v]) => !(k in p) || String(p[k]) === String(v)) ? "C'est fait." : "L'ordre est envoyé, mais l'appareil ne l'a pas encore confirmé.");
+      rate = !Object.entries(faits[0][1]).every(([k, v]) => !(k in p) || String(p[k]) === String(v));
+      phrases.push(rate ? "L'ordre est envoyé, mais l'appareil ne l'a pas encore confirmé." : "C'est fait.");
     } catch (e) { phrases.push("L'ordre est envoyé, je n'ai pas pu vérifier."); }
   } else if (faits.length) phrases.push(faits.length === 1 && !enCours ? "L'ordre est envoyé." : "Ordre envoyé à " + faits.length + (faits.length > 1 ? " appareils." : " appareil."));
   if (enCours) phrases.push("Je termine les " + enCours + " autres.");
   if (rates.length) phrases.push("Ça n'a pas marché pour " + liste(rates) + ".");
   if (hors.length) phrases.push((hors.length > 1 ? "Hors ligne : " : "Il est hors ligne : ") + liste(hors) + ".");
-  return phrases.join(" ");
+  return { t: phrases.join(" "), rate: rate || rates.length > 0 || hors.length > 0 };
 }
 
 export default {
   async fetch(request, env, ctx) {
-    const depart = Date.now();
+    const depart = Date.now(), adresse = new URL(request.url), chemin = adresse.pathname;
+    if (request.method === "GET" && chemin.startsWith("/son/")) return servir(request, env);
     if (request.method !== "POST") return new Response("Optimus est en ligne.");
     // seul Amazon connait l'adresse complete, avec le code : sans lui, rien n'est lu
-    const code = (env.CODE || "").trim(), chemin = new URL(request.url).pathname;
+    const code = (env.CODE || "").trim();
     if (code.length < 16 || (chemin !== "/" + code && chemin !== "/" + code + "/tableau")) return new Response("Refusé", { status: 403 });
     let a;
     try { a = await request.json(); } catch (e) { return new Response("Demande illisible", { status: 400 }); }
@@ -298,35 +511,51 @@ export default {
       await env.TABLEAU.put("fiches", JSON.stringify(l));
       return Response.json({ recus: l.length, commandables: l.filter(commandable).length, exclus: [] });
     }
-    voix = VOIX[(env.VOIX || "").trim().toLowerCase()] || "";
-    const r = a.request || {};
-    if (r.type === "LaunchRequest") return reponse((env.ACCUEIL || "Oui ?").trim(), true, "Je t'écoute toujours.");
-    if (r.type === "SessionEndedRequest") { console.log("Fin : " + (r.reason || "") + " " + ((r.error || {}).message || "")); return Response.json({ version: "1.0", response: {} }); }
-    if (r.type !== "IntentRequest") return reponse("Je n'ai pas compris.", false);
+    const r = a.request || {}, choix = (env.VOIX || "").trim().toLowerCase(), style = choix === "hal", vide = () => Response.json({ version: "1.0", response: {} });
+    voix = style ? "Mathieu" : VOIX[choix] || "";
+    if (r.type === "SessionEndedRequest") { console.log("Fin : " + (r.reason || "") + " " + ((r.error || {}).message || "")); return vide(); }
+    if (String(r.type).endsWith(".RuntimeError")) {
+      // Alexa n'a pas pu jouer HAL : Mathieu prend le relais dix minutes, plutot qu'un silence
+      console.log("Alexa n'a pas joué la voix HAL : " + JSON.stringify(r.errors || "").slice(0, 400));
+      if (env.TABLEAU) await env.TABLEAU.put("hal-panne", "1", { expirationTtl: 600 });
+      return vide();
+    }
+    const peut = Object.keys((((a.context || {}).System || {}).device || {}).supportedInterfaces || {}).some(x => x.startsWith("Alexa.Presentation.APL"));
+    let hal = style && peut && !!(env.GEMINI || "").trim();
+    if (hal && env.TABLEAU && await env.TABLEAU.get("hal-panne", "text")) hal = false;
+    if (style && !hal) console.log("Voix de secours : " + (!peut ? "l'interface Alexa Presentation Language n'est pas activée dans la skill" : !env.GEMINI ? "il manque GEMINI" : "HAL en panne depuis moins de dix minutes"));
+    const fond = p => { if (ctx && ctx.waitUntil) ctx.waitUntil(p); };
+    const c = { env, depart, hal, style, fond, origine: adresse.origin };
+    if (r.type === "LaunchRequest") {
+      if (style) fond(capteurs(env).catch(() => {}));          // les mesures sont lues pendant le bonjour
+      const prenom = (env.PRENOM || "").trim();
+      return rendre({ son: style ? "bonjour" : "", texte: style ? "Bonjour" + (prenom ? " " + prenom : "") + ", je suis Hal neuf mille." : (env.ACCUEIL || "Oui ?").trim(), ouvert: true, relance: true }, c);
+    }
+    if (r.type !== "IntentRequest") return rendre({ texte: "Je n'ai pas compris.", dave: true, seul: true }, c);
     const nom = r.intent.name;
     const att = (a.session || {}).attributes || {}, avant = (att.avant || []).slice(-3);
-    const dire = (t, plus, ouvert) => Response.json({ version: "1.0", sessionAttributes: { avant, ...plus }, response: { outputSpeech: parole(t), shouldEndSession: !ouvert } });
+    const dire = (t, plus, ouvert, m) => rendre({ texte: t, ouvert, attributs: { avant, ...plus }, ...m }, c);
     if (nom === "AMAZON.YesIntent") {
       const x = att.attente;
       if (!x || !Array.isArray(x.actions) || Date.now() - x.quand > 60000) return dire("Il n'y a rien à confirmer.", {}, true);
-      if (x.alarme && !x.deuxieme) return dire("Attention, c'est l'alarme. " + x.texte.replace(/Tu confirmes \?$/, "Tu confirmes une deuxième fois ?"), { attente: { ...x, deuxieme: true, quand: Date.now() } }, true);
-      let t;
-      try { t = await confirmer(x, env, ctx, depart); } catch (e) { console.log("Echec : " + e.message); t = "Ça n'a pas marché, vérifie tes appareils."; }
-      console.log("Oui | " + x.texte + " | " + t + " | " + (Date.now() - depart) + " ms");
-      return dire(t, {}, false);
+      if (x.alarme && !x.deuxieme) return dire("Attention, c'est l'alarme. " + x.texte.replace(/Tu confirmes \?$/, "Tu confirmes une deuxième fois ?"), { attente: { ...x, deuxieme: true, quand: Date.now() } }, true, style ? { relance: "Rien n'a été fait." } : {});
+      let o;
+      try { o = await confirmer(x, env, ctx, depart, hal ? 4200 : 6500); } catch (e) { console.log("Echec : " + e.message); o = { t: "Ça n'a pas marché, vérifie tes appareils.", rate: true }; }
+      console.log("Oui | " + x.texte + " | " + o.t + " | " + (Date.now() - depart) + " ms");
+      return dire(o.t, {}, false, { dave: o.rate });
     }
     if (nom === "AMAZON.NoIntent") return att.attente ? dire("D'accord, je ne fais rien.", {}, false) : dire("D'accord.", {}, false);
     const verbe = nom.startsWith("Ordre") ? VERBES[nom.slice(5)] : null;
     if (nom === "DemandeIntent" || verbe) {
       const v = (((r.intent.slots || {}).phrase || {}).value || "").trim(), phrase = verbe && v ? verbe + " " + v : v;
-      if (!phrase) return dire("Je n'ai rien entendu. Répète ?", {}, true);
+      if (!phrase) return dire("Je n'ai rien entendu. Répète ?", {}, true, { dave: true, seul: true });
       let p;
-      try { p = await comprendre(phrase, avant, env, depart, !!verbe); } catch (e) { console.log("Echec : " + e.message); p = { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie." }; }
+      try { p = await comprendre(phrase, avant, env, depart, !!verbe, style); } catch (e) { console.log("Echec : " + e.message); p = { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie.", rate: true }; }
       console.log("Entendu : " + phrase + " | Réponse : " + p.dire + " | " + (Date.now() - depart) + " ms");
-      return dire(p.dire, { avant: [...avant, [phrase, p.dire]], ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true);
+      return dire(p.dire, { avant: [...avant, [phrase, p.dire]], ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true, { dave: p.rate, seul: p.seul, relance: style && p.actions ? "Rien n'a été fait." : undefined });
     }
-    if (nom === "AMAZON.StopIntent" || nom === "AMAZON.CancelIntent" || nom === "AMAZON.NavigateHomeIntent") return reponse("Au revoir.", false);
-    if (nom === "AMAZON.HelpIntent") return reponse("Dis par exemple : donne-moi la température du salon.", true);
-    return reponse("Je n'ai pas compris. Commence par : dis-moi, ou donne-moi.", true);
+    if (nom === "AMAZON.StopIntent" || nom === "AMAZON.CancelIntent" || nom === "AMAZON.NavigateHomeIntent") return rendre({ texte: "Au revoir." }, c);
+    if (nom === "AMAZON.HelpIntent") return rendre({ texte: "Dis par exemple : donne-moi la température du salon.", ouvert: true }, c);
+    return rendre({ texte: "Je n'ai pas compris. Commence par : dis-moi, ou donne-moi.", ouvert: true, dave: true, seul: true }, c);
   }
 };
