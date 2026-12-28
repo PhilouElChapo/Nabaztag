@@ -91,6 +91,36 @@ async function son(texte, env, cherche) {
   return { k, o: await fabriquer(texte, k, env) };
 }
 
+// Le son est traite par petits morceaux : Cloudflare compte le temps de calcul, et une petite fonction rappelee souvent y est bien plus rapide.
+
+const energie = (s, i, f) => { let x = 0; for (; i < f; i++) x += s[i] * s[i]; return x; };
+const ressemblance = (s, i, l) => { let c = 0, z = 1; for (let k = i; k < i + 160; k += 5) { const v = s[k - l]; c += s[k] * v; z += v * v; } return c / Math.sqrt(z); };
+const copier = (s, a, x, w, n) => { for (let k = 0; k < n; k++) x[w + k] = s[a + k]; };
+const fondre = (s, a, l, x, w) => { for (let k = 0; k < 160; k++) x[w + k] = s[a + k] + (s[a + k - l] - s[a + k]) * k / 160; };
+
+/** Coefficients d'un filtre simple : coupe-bas, coupe-haut ou bosse. */
+function filtre(type, hz, Q, dB) {
+  const o = 2 * Math.PI * hz / HZ, c = Math.cos(o), al = Math.sin(o) / 2 / Q, A = 10 ** (dB / 40);
+  const [b0, b1, b2, a0, a2] = type === "bas" ? [(1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, 1 - al] : type === "haut" ? [(1 + c) / 2, -1 - c, (1 + c) / 2, 1 + al, 1 - al] : [1 + al * A, -2 * c, 1 - al * A, 1 + al / A, 1 - al / A];
+  return Float64Array.of(b0 / a0, b1 / a0, b2 / a0, -2 * c / a0, a2 / a0, 0, 0);
+}
+function filtrer(x, i, f, c) {
+  const b0 = c[0], b1 = c[1], b2 = c[2], a1 = c[3], a2 = c[4]; let u = c[5], v = c[6];
+  for (; i < f; i++) { const d = x[i], y = b0 * d + u; u = b1 * d - a1 * y + v; v = b2 * d - a2 * y; x[i] = y; }
+  c[5] = u; c[6] = v;
+}
+
+/** Suit le niveau de la voix : montee en 10 ms, descente en 100 ms. */
+function serrer(x, i, f, niveau) {
+  for (; i < f; i++) { const t = x[i], a = t < 0 ? -t : t; niveau += (a - niveau) * (a > niveau ? 0.00623 : 0.000625); }
+  return niveau;
+}
+/** Compression douce ; les cretes sont arrondies au lieu d'etre ecretees. */
+function sortir(x, i, f, r, g0, g1) {
+  const n = f - i;
+  for (let k = 0; k < n; k++) { let t = x[i + k] * (g0 + (g1 - g0) * k / n); const a = t < 0 ? -t : t; if (a > 0.6) t = (t < 0 ? -1 : 1) * (0.88 - 0.0784 / (a - 0.32)); r[i + k] = t * 32767; }
+}
+
 /** Coupe les blancs, met au niveau, ralentit de 4 % sans changer la hauteur, puis filtre comme un haut-parleur de cabine. */
 function adoucir(s) {
   const n0 = s.length; let a = 0, b = n0 - 1;
@@ -98,37 +128,29 @@ function adoucir(s) {
   while (b > a && s[b] < 200 && s[b] > -200) b--;
   a = Math.max(0, a - 1280); b = Math.min(n0, b + 1920);
   let e = 0, m = 0;
-  for (let i = a; i + 320 <= b; i += 320) { let x = 0; for (let k = i; k < i + 320; k++) x += s[k] * s[k]; x /= 320; if (x > 160000) { e += x; m++; } }
-  const g = 3000 / 32768 / Math.sqrt(m ? e / m : 160000), n = b - a, x = new Float32Array(Math.ceil(n * 1.06) + 400);
+  for (let i = a; i + 320 <= b; i += 320) { const x = energie(s, i, i + 320) / 320; if (x > 160000) { e += x; m++; } }
+  const n = b - a, x = new Float32Array(Math.ceil(n * 1.06) + 400);
   // ralenti : de temps en temps, une periode de la voix est redite, avec un fondu
   let q = 0, w = 0, dette = 0;
   while (q < n) {
-    const f = Math.min(n, q + 2400);
-    for (; q < f; q++) x[w++] = s[a + q];
-    dette += 100;
+    const c = Math.min(600, n - q);
+    copier(s, a + q, x, w, c); q += c; w += c; dette += c / 24;
     if (dette < 80 || q + 560 > n || q < 560) continue;
-    let mieux = -1e30, L = 0;
-    for (let l = 64; l <= 260; l += 2) { let c = 0, z = 1; for (let k = 0; k < 160; k += 4) { const u = s[a + q + k], v = s[a + q - l + k]; c += u * v; z += v * v; } c /= Math.sqrt(z); if (c > mieux) { mieux = c; L = l; } }
-    for (let k = 0; k < 160; k++) { const t = k / 160; x[w++] = s[a + q + k] * (1 - t) + s[a + q - L + k] * t; }
-    q += 160 - L; dette -= L;
+    let mieux = -1e30, L = 64;
+    for (let l = 64; l <= 260; l += 4) { const k = ressemblance(s, a + q, l); if (k > mieux) { mieux = k; L = l; } }
+    for (let l = L - 3; l <= L + 3; l++) { const k = ressemblance(s, a + q, l); if (k > mieux) { mieux = k; L = l; } }
+    fondre(s, a + q, L, x, w); w += 160; q += 160 - L; dette -= L;
   }
-  const filtre = (type, hz, Q, dB) => { const o = 2 * Math.PI * hz / HZ, c = Math.cos(o), al = Math.sin(o) / 2 / Q, A = 10 ** (dB / 40);
-    const [b0, b1, b2, a0, a2] = type === "bas" ? [(1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, 1 - al] : type === "haut" ? [(1 + c) / 2, -1 - c, (1 + c) / 2, 1 + al, 1 - al] : [1 + al * A, -2 * c, 1 - al * A, 1 + al / A, 1 - al / A];
-    return [b0 / a0, b1 / a0, b2 / a0, -2 * c / a0, a2 / a0]; };
-  const [h0, h1, h2, h3, h4] = filtre("haut", 170, 0.707, 0), [l0, l1, l2, l3, l4] = filtre("bas", 4400, 0.707, 0), [p0, p1, p2, p3, p4] = filtre("bosse", 2000, 1.8, 2);
-  let u1 = 0, u2 = 0, v1 = 0, v2 = 0, y1 = 0, y2 = 0, niveau = 0, gain = 1;
-  const monte = Math.exp(-1 / (HZ * 0.010)), descend = Math.exp(-1 / (HZ * 0.100)), r = new Int16Array(w);
-  for (let i = 0; i < w; i++) {
-    const bord = Math.min(1, i / 640, (w - 1 - i) / 960), d = x[i] * g * bord * bord * (3 - 2 * bord);
-    let y = h0 * d + u1; u1 = h1 * d - h3 * y + u2; u2 = h2 * d - h4 * y;
-    let z = l0 * y + v1; v1 = l1 * y - l3 * z + v2; v2 = l2 * y - l4 * z;
-    let t = p0 * z + y1; y1 = p1 * z - p3 * t + y2; y2 = p2 * z - p4 * t;
-    const f = t < 0 ? -t : t, c = f > niveau ? monte : descend;
-    niveau = c * niveau + (1 - c) * f;
-    if ((i & 15) === 0) gain = niveau > 0.158 ? Math.pow(niveau / 0.158, -0.6) : 1;
-    t *= gain * 3.3; const k = t < 0 ? -t : t;
-    if (k > 0.6) t = (t < 0 ? -1 : 1) * (0.6 + 0.28 * Math.tanh((k - 0.6) / 0.28));     // arrondi les cretes au lieu de les ecreter
-    r[i] = t * 32767;
+  const g = 3000 / 32768 / Math.sqrt(m ? e / m : 160000), r = new Int16Array(w), F = [filtre("haut", 170, 0.707, 0), filtre("bas", 4400, 0.707, 0), filtre("bosse", 2000, 1.8, 2)];
+  for (let i = 0; i < 640 && i < w; i++) x[i] *= (i / 640) ** 2 * (3 - i / 320);
+  for (let i = 0; i < 960 && i < w; i++) x[w - 1 - i] *= (i / 960) ** 2 * (3 - i / 480);
+  let niveau = 0, gain = 3.3 * g;
+  for (let i = 0; i < w; i += 32) {
+    const f = Math.min(w, i + 32);
+    filtrer(x, i, f, F[0]); filtrer(x, i, f, F[1]); filtrer(x, i, f, F[2]);
+    niveau = serrer(x, i, f, niveau);
+    const h = niveau * g, suivant = 3.3 * g * (h > 0.158 ? Math.pow(h / 0.158, -0.6) : 1);
+    sortir(x, i, f, r, gain, suivant); gain = suivant;
   }
   return r;
 }
@@ -145,17 +167,24 @@ function ouvrir(brut) {
   let d = "", taux = HZ;
   const cherche = x => { if (x && typeof x === "object") { if (typeof x.data === "string" && x.data.length > d.length) { d = x.data; taux = Number(x.sample_rate || (/rate=(\d+)/.exec(x.mime_type || "") || [])[1]) || taux; } Object.values(x).forEach(cherche); } };
   cherche(JSON.parse(new TextDecoder().decode(brut)));
-  let o = octets(d);
-  if (o[0] === 82 && o[1] === 73 && o[2] === 70 && o[3] === 70) {
-    const v = new DataView(o.buffer); let p = 12; taux = v.getUint32(24, true);
-    while (p + 8 < o.length && !(o[p] === 100 && o[p + 1] === 97)) p += 8 + v.getUint32(p + 4, true);
-    o = o.slice(p + 8, p + 8 + Math.min(v.getUint32(p + 4, true), o.length - p - 8));
+  const o = atob(d), long = p => (o.charCodeAt(p) | o.charCodeAt(p + 1) << 8 | o.charCodeAt(p + 2) << 16) + o.charCodeAt(p + 3) * 16777216;
+  let p = 0, fin = o.length;
+  if (o.startsWith("RIFF")) {
+    p = 12; taux = long(24);
+    while (p + 8 < o.length && o.slice(p, p + 4) !== "data") p += 8 + long(p + 4);
+    fin = Math.min(o.length, p + 8 + long(p + 4)); p += 8;
   }
-  const s = new Int16Array(o.buffer, 0, o.length >> 1);
-  if (taux === HZ) return s;
-  const q = taux / HZ, r = new Int16Array(Math.floor(s.length / q) - 1);
-  for (let i = 0; i < r.length; i++) { const x = i * q, k = Math.floor(x); r[i] = s[k] + (s[k + 1] - s[k]) * (x - k); }
+  const pas = taux / HZ, r = new Int16Array(Math.max(0, Math.floor(((fin - p) >> 1) / pas) - 1));
+  for (let i = 0; i < r.length; i += 512) echantillons(o, p, pas, r, i, Math.min(r.length, i + 512));
   return r;
+}
+
+/** Lit un morceau du son en le ramenant a 16 kHz. */
+function echantillons(o, p, pas, r, i, f) {
+  for (; i < f; i++) {
+    const x = i * pas, k = x | 0, q = p + 2 * k, u = (o.charCodeAt(q) | o.charCodeAt(q + 1) << 8) << 16 >> 16;
+    r[i] = x === k ? u : u + (((o.charCodeAt(q + 2) | o.charCodeAt(q + 3) << 8) << 16 >> 16) - u) * (x - k);
+  }
 }
 
 /** L'adresse de chaque son porte un sceau : sans le CODE, personne ne peut faire dire une autre phrase. */
