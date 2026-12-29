@@ -225,8 +225,11 @@ async function rendre(m, c) {
     let minuteur;
     await Promise.race([tout, new Promise((_, non) => { minuteur = setTimeout(() => non(new Error("voix trop lente")), Math.max(0, LIMITE - (Date.now() - c.depart))); })]).catch(e => { if (prets < attente.length) throw e; }).finally(() => clearTimeout(minuteur));
     c.temps.rangement = Date.now() - debut - (c.temps.gemini || 0);
-    r.directives = [joue(suite, "optimus")];
-    if (encore.length) r.reprompt = { directives: [joue(encore, "relance")] };
+    // une phrase enregistree passe par le chemin ordinaire d'Alexa ; les phrases neuves, en WAV, par APL Audio
+    const simple = l => l.every(x => typeof x === "number" || x.endsWith(".mp3")) && { type: "SSML", ssml: "<speak>" + l.filter(x => typeof x === "string").map(x => '<audio src="' + x + '"/>').join("") + "</speak>" };
+    const s1 = simple(suite), s2 = encore.length && simple(encore);
+    if (s1) r.outputSpeech = s1; else r.directives = [joue(suite, "optimus")];
+    if (encore.length) r.reprompt = s2 ? { outputSpeech: s2 } : { directives: [joue(encore, "relance")] };
     console.log("HAL : prêt en " + (Date.now() - c.depart) + " ms");
     return sortie("HAL" + duree());
   } catch (e) { c.motif = e.message; console.log("HAL remplacé par la voix de secours : " + e.message); }
@@ -542,7 +545,10 @@ export default {
       if (env.TABLEAU) await env.TABLEAU.put("hal-panne", "1", { expirationTtl: 600 });
       return vide();
     }
-    const peut = Object.keys((((a.context || {}).System || {}).device || {}).supportedInterfaces || {}).some(x => x.startsWith("Alexa.Presentation.APL"));
+    // un telephone ou une enceinte sans ecran n'annonce pas l'interface, mais sait jouer HAL : il suffit de l'avoir vue une fois, car c'est la skill qui l'active
+    const vue = Object.keys((((a.context || {}).System || {}).device || {}).supportedInterfaces || {}).some(x => x.startsWith("Alexa.Presentation.APL"));
+    const connue = style && env.TABLEAU ? !!await env.TABLEAU.get("interface-vue", "text") : false, peut = vue || connue;
+    if (style && vue && !connue && env.TABLEAU && ctx) ctx.waitUntil(env.TABLEAU.put("interface-vue", "1").catch(() => {}));
     let hal = style && peut && !!(env.GEMINI || "").trim();
     if (hal && env.TABLEAU && await env.TABLEAU.get("hal-panne", "text")) hal = false;
     const motif = !style || hal ? "" : !peut ? "l'interface Alexa Presentation Language n'est pas activée dans la skill" : !(env.GEMINI || "").trim() ? "il manque GEMINI dans Cloudflare" : "Alexa n'a pas pu jouer HAL il y a moins de dix minutes";
