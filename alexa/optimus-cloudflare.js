@@ -21,7 +21,7 @@ const parole = t => voix ? { type: "SSML", ssml: '<speak><voice name="' + voix +
 // ---- la voix HAL : Gemini dit chaque phrase, le son est adouci ici, Alexa l'enchaine. Si un son manque a l'heure, Mathieu parle a sa place.
 
 const DAVE = "Je suis désolé Dave, j'ai bien peur de ne pas pouvoir faire ça.";
-const HZ = 16000, LIMITE = 7300;                           // Alexa coupe a 8 secondes
+const HZ = 16000, LIMITE = 7500;                           // Alexa coupe a 8 secondes
 const memoire = new Map();
 const UNITES = "zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit dix-neuf".split(" ");
 const DIZAINES = ["", "", "vingt", "trente", "quarante", "cinquante", "soixante", "soixante", "quatre-vingt", "quatre-vingt"];
@@ -68,7 +68,7 @@ const voixHal = env => (env.VOIX_GEMINI || "Charon").trim();
 const garder = (k, v) => { memoire.set(k, v); if (memoire.size > 24) memoire.delete(memoire.keys().next().value); return v; };
 
 /** Demande la phrase a Gemini et garde sa reponse telle quelle. */
-async function fabriquer(texte, k, env) {
+async function fabriquer(texte, k, env, pret) {
   for (let i = 0; ; i++) {
     try {
       const r = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
@@ -78,17 +78,18 @@ async function fabriquer(texte, k, env) {
       const o = await r.arrayBuffer();
       if (!r.ok || o.byteLength < 5000) throw new Error("Gemini : erreur " + r.status + " " + new TextDecoder().decode(o.slice(0, 200)));
       garder(k, o);
+      if (pret) pret(k);
       if (env.TABLEAU) await env.TABLEAU.put("son:" + k, o, { expirationTtl: COURANTE(texte) ? 2592000 : 3600 });
       return o;
     } catch (e) { if (i >= 1 || /erreur 4/.test(e.message)) throw e; }
   }
 }
 
-async function son(texte, env, cherche) {
-  const k = await sceau(texte, env);
-  if (memoire.has(k)) return { k, o: memoire.get(k) };
-  if (cherche && env.TABLEAU) { const o = await env.TABLEAU.get("son:" + k, "arrayBuffer"); if (o) return { k, o: garder(k, o) }; }
-  return { k, o: await fabriquer(texte, k, env) };
+async function son(texte, env, cherche, pret) {
+  const k = await sceau(texte, env), la = o => { if (pret) pret(k); return { k, o }; };
+  if (memoire.has(k)) return la(memoire.get(k));
+  if (cherche && env.TABLEAU) { const o = await env.TABLEAU.get("son:" + k, "arrayBuffer"); if (o) return la(garder(k, o)); }
+  return { k, o: await fabriquer(texte, k, env, pret) };
 }
 
 // Le son est traite par petits morceaux : Cloudflare compte le temps de calcul, et une petite fonction rappelee souvent y est bien plus rapide.
@@ -207,9 +208,11 @@ async function rendre(m, c) {
     return Response.json({ version: "1.0", ...(m.attributs || v ? { sessionAttributes: s } : {}), response: r });
   };
   const base = c.origine + "/son/";
+  const duree = () => " (" + Object.entries({ ...c.temps, total: Date.now() - c.depart }).map(([k, v]) => k + " " + (v / 1000).toFixed(1).replace(".", ",") + " s").join(", ") + ")";
   if (c.hal) try {
-    const suite = [], attente = [];
-    const dis = (l, x) => { l.push(l.length ? (/\?$/.test(x) ? 520 : 420) : 300, x); const i = l.length - 1; attente.push(son(x, c.env, COURANTE(x)).then(z => { l[i] = base + z.k + "/" + url64(x) + ".wav"; })); };
+    const suite = [], attente = [], debut = Date.now();
+    let prets = 0;
+    const dis = (l, x) => { l.push(l.length ? (/\?$/.test(x) ? 520 : 420) : 300, x); const i = l.length - 1; attente.push(son(x, c.env, COURANTE(x), k => { l[i] = base + k + "/" + url64(x) + ".wav"; prets++; c.temps.gemini = Date.now() - debut; })); };
     const connue = (l, k, x) => { if (SONS[k]) l.push(base + k + ".mp3"); else phrases(x).forEach(y => dis(l, y)); };
     if (m.son) connue(suite, m.son, m.texte);
     if (m.dave) { connue(suite, "dave", DAVE); if (!m.seul) suite.push(250); }
@@ -220,17 +223,18 @@ async function rendre(m, c) {
     tout.catch(() => {});
     c.fond(Promise.allSettled(attente));
     let minuteur;
-    await Promise.race([tout, new Promise((_, non) => { minuteur = setTimeout(() => non(new Error("voix trop lente")), Math.max(0, LIMITE - (Date.now() - c.depart))); })]).finally(() => clearTimeout(minuteur));
+    await Promise.race([tout, new Promise((_, non) => { minuteur = setTimeout(() => non(new Error("voix trop lente")), Math.max(0, LIMITE - (Date.now() - c.depart))); })]).catch(e => { if (prets < attente.length) throw e; }).finally(() => clearTimeout(minuteur));
+    c.temps.rangement = Date.now() - debut - (c.temps.gemini || 0);
     r.directives = [joue(suite, "optimus")];
     if (encore.length) r.reprompt = { directives: [joue(encore, "relance")] };
     console.log("HAL : prêt en " + (Date.now() - c.depart) + " ms");
-    return sortie("HAL");
+    return sortie("HAL" + duree());
   } catch (e) { c.motif = e.message; console.log("HAL remplacé par la voix de secours : " + e.message); }
   // sans HAL, ou s'il n'est pas pret
   const dit = x => parole(c.style ? enHal(x) : x);
   r.outputSpeech = dit(c.style && m.dave ? DAVE + (m.seul ? "" : " " + m.texte) : m.texte);
   if (m.relance) r.reprompt = { outputSpeech: dit(c.style ? DAVE + (m.relance === true ? "" : " " + m.relance) : "Je t'écoute toujours.") };
-  return sortie(c.style ? "Mathieu, en secours : " + String(c.motif || "").replace(/\s+/g, " ").slice(0, 220) : "");
+  return sortie(c.style ? "Mathieu, en secours : " + String(c.motif || "").replace(/\s+/g, " ").slice(0, 220) + duree() : "");
 }
 
 async function lire(url, clef, corps) {
@@ -302,8 +306,17 @@ async function telldus(clef) {
   }).filter(Boolean);
 }
 
-async function capteurs(env) {
+/** Les mesures lues pendant le bonjour servent a la question : elles sont gardees deux minutes, aussi dans TABLEAU, car Cloudflare peut changer de machine entre les deux. */
+let lecture = null;
+async function capteurs(env, frais) {
   if (Date.now() - garde.quand < 60000) return garde;
+  if (lecture) return lecture;
+  if (!frais && env.TABLEAU) { const x = await env.TABLEAU.get("mesures", "json"); if (x && Array.isArray(x.capteurs) && Date.now() - x.quand < 120000) return x; }
+  lecture = lireCapteurs(env).finally(() => { lecture = null; });
+  return lecture;
+}
+
+async function lireCapteurs(env) {
   const pannes = [];
   const un = async (nom, clef, f) => {
     if (!clef) return [];
@@ -430,11 +443,13 @@ function consigne(phrase, avant, env, mesures, tab, style) {
 }
 
 /** Rend ce qu'il faut dire et, pour une commande, les actions qui attendent le « oui ». */
-async function comprendre(phrase, avant, env, depart, ordre, style) {
+async function comprendre(phrase, avant, env, depart, ordre, style, temps) {
   const [tab, mesures] = await Promise.all([tableau(env), ordre ? null : capteurs(env)]);
+  temps.capteurs = Date.now() - depart;
   if (ordre && !tab.envoye) return { dire: "Je n'ai pas encore ton tableau d'appareils. Envoie-le depuis l'appli du lapin, onglet Maison.", rate: true };
   if (mesures && !mesures.capteurs.length && !tab.fiches.length) return { dire: mesures.pannes.length ? "Je n'arrive pas à lire les capteurs " + mesures.pannes.join(" et ") + "." : "Je n'ai trouvé aucun capteur. Vérifie les clefs dans Cloudflare.", rate: true };
   const brut = await claude(consigne(phrase, avant, env, mesures, tab, style), env, depart);
+  temps.claude = Date.now() - depart - temps.capteurs;
   let o;
   try { o = JSON.parse(brut.slice(brut.indexOf("{"), brut.lastIndexOf("}") + 1)); } catch (e) { return /[{}]/.test(brut) || !brut ? { dire: "Je n'ai pas bien compris, répète.", rate: true, seul: true } : { dire: brut }; }
   const actions = valider(o.actions, tab.fiches, [...avant.slice(-1).map(e => e[0]), phrase].join(" | "));
@@ -533,11 +548,11 @@ export default {
     const motif = !style || hal ? "" : !peut ? "l'interface Alexa Presentation Language n'est pas activée dans la skill" : !(env.GEMINI || "").trim() ? "il manque GEMINI dans Cloudflare" : "Alexa n'a pas pu jouer HAL il y a moins de dix minutes";
     if (motif) console.log("Voix de secours : " + motif);
     const fond = p => { if (ctx && ctx.waitUntil) ctx.waitUntil(p); };
-    const c = { env, depart, hal, style, fond, motif, origine: adresse.origin };
+    const c = { env, depart, hal, style, fond, motif, temps: {}, origine: adresse.origin };
     // redire « lance optimus prime » quand Optimus est deja ouvert le fait simplement saluer de nouveau
     const deja = r.type === "IntentRequest" && /^(DemandeIntent|Ordre(Lance|Ouvre))$/.test(r.intent.name) && /^((lance|ouvre) )?optimus( prime)?$/i.test((((r.intent.slots || {}).phrase || {}).value || "").trim());
     if (r.type === "LaunchRequest" || deja) {
-      if (style) fond(capteurs(env).catch(() => {}));          // les mesures sont lues pendant le bonjour
+      if (style) fond(capteurs(env, true).then(x => env.TABLEAU && x.capteurs.length && !x.pannes.length ? env.TABLEAU.put("mesures", JSON.stringify(x), { expirationTtl: 120 }) : null).catch(() => {}));          // les mesures sont lues pendant le bonjour
       const prenom = (env.PRENOM || "").trim();
       return rendre({ son: style ? "bonjour" : "", texte: style ? "Bonjour" + (prenom ? " " + prenom : "") + ", je suis Hal neuf mille." : (env.ACCUEIL || "Oui ?").trim(), ouvert: true, relance: true, ...(deja ? { attributs: { avant: (((a.session || {}).attributes || {}).avant || []).slice(-3) } } : {}) }, c);
     }
@@ -560,7 +575,7 @@ export default {
       const v = (((r.intent.slots || {}).phrase || {}).value || "").trim(), phrase = verbe && v ? verbe + " " + v : v;
       if (!phrase) return dire("Je n'ai rien entendu. Répète ?", {}, true, { dave: true, seul: true });
       let p;
-      try { p = await comprendre(phrase, avant, env, depart, !!verbe, style); } catch (e) { console.log("Echec : " + e.message); p = { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie.", rate: true }; }
+      try { p = await comprendre(phrase, avant, env, depart, !!verbe, style, c.temps); } catch (e) { console.log("Echec : " + e.message); p = { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie.", rate: true }; }
       console.log("Entendu : " + phrase + " | Réponse : " + p.dire + " | " + (Date.now() - depart) + " ms");
       return dire(p.dire, { avant: [...avant, [phrase, p.dire]], ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true, { dave: p.rate, seul: p.seul, relance: style && p.actions ? "Rien n'a été fait." : undefined });
     }
