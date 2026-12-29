@@ -52,7 +52,8 @@ const VOUS = [["Tu confirmes une deuxième fois ?", "Confirmez-vous une seconde 
   ["Vérifie les clefs", "Vérifiez les clefs"], ["vérifie tes appareils", "vérifiez vos appareils"], ["réessaie", "réessayez"], ["Répète ?", "Répétez, je vous prie."], ["Dis par exemple", "Dites par exemple"],
   ["Hors ligne : ", "Sont hors ligne : "], ["Il est hors ligne : ", "Est hors ligne : "], ["Ça n'a pas marché", "Cela n'a pas fonctionné"],
   ["L'ordre est envoyé, mais l'appareil ne l'a pas encore confirmé.", "L'appareil n'a pas confirmé l'ordre. Vérifiez-le, je vous prie."]];
-const enHal = t => enLettres(VOUS.reduce((x, [a, b]) => x.replace(a, b), t));
+const vouvoyer = t => VOUS.reduce((x, [a, b]) => x.replace(a, b), t);
+const enHal = t => enLettres(vouvoyer(t));
 const phrases = t => enHal(t).split(/(?<=[.?!…])\s+/).map(x => x.trim()).filter(x => /[a-zà-ÿ]/i.test(x));
 // celles qui reviennent souvent restent gardees un mois ; les autres une heure
 const COURANTE = t => t.length < 45 && !/ degré/.test(t);
@@ -208,6 +209,8 @@ async function rendre(m, c) {
     return Response.json({ version: "1.0", ...(m.attributs || v ? { sessionAttributes: s } : {}), response: r });
   };
   const base = c.origine + "/son/";
+  // la reponse ecrite, pour l'appli Alexa du telephone ; jamais aux appareils a ecran, pour ne pas allumer une television
+  if (c.style && !c.vue) r.card = { type: "Simple", title: "HAL 9000", content: (m.dave ? DAVE + (m.seul ? "" : "\n") : "") + (m.dave && m.seul ? "" : vouvoyer(m.texte)) };
   const duree = () => " (" + Object.entries({ ...c.temps, total: Date.now() - c.depart }).map(([k, v]) => k + " " + (v / 1000).toFixed(1).replace(".", ",") + " s").join(", ") + ")";
   if (c.hal) try {
     const suite = [], attente = [], debut = Date.now();
@@ -554,7 +557,7 @@ export default {
     const motif = !style || hal ? "" : !peut ? "l'interface Alexa Presentation Language n'est pas activée dans la skill" : !(env.GEMINI || "").trim() ? "il manque GEMINI dans Cloudflare" : "Alexa n'a pas pu jouer HAL il y a moins de dix minutes";
     if (motif) console.log("Voix de secours : " + motif);
     const fond = p => { if (ctx && ctx.waitUntil) ctx.waitUntil(p); };
-    const c = { env, depart, hal, style, fond, motif, temps: {}, origine: adresse.origin };
+    const c = { env, depart, hal, style, fond, motif, vue, temps: {}, origine: adresse.origin };
     // redire « lance optimus prime » quand Optimus est deja ouvert le fait simplement saluer de nouveau
     const deja = r.type === "IntentRequest" && /^(DemandeIntent|Ordre(Lance|Ouvre))$/.test(r.intent.name) && /^((lance|ouvre) )?optimus( prime)?$/i.test((((r.intent.slots || {}).phrase || {}).value || "").trim());
     if (r.type === "LaunchRequest" || deja) {
