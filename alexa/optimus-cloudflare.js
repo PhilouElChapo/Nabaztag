@@ -202,7 +202,10 @@ const joue = (sources, jeton) => ({ type: "Alexa.Presentation.APLA.RenderDocumen
 
 /** Fabrique la reponse envoyee a Alexa. m : texte, dave (la phrase celebre avant), seul (elle suffit), son (phrase enregistree), ouvert, relance, attributs. */
 async function rendre(m, c) {
-  const r = { shouldEndSession: !m.ouvert }, sortie = () => Response.json({ version: "1.0", ...(m.attributs ? { sessionAttributes: m.attributs } : {}), response: r });
+  const r = { shouldEndSession: !m.ouvert }, sortie = v => {
+    const s = { ...(m.attributs || {}), ...(v ? { voix: v } : {}) };       // « voix » se lit dans le JSON Output de la console Alexa
+    return Response.json({ version: "1.0", ...(m.attributs || v ? { sessionAttributes: s } : {}), response: r });
+  };
   const base = c.origine + "/son/";
   if (c.hal) try {
     const suite = [], attente = [];
@@ -221,13 +224,13 @@ async function rendre(m, c) {
     r.directives = [joue(suite, "optimus")];
     if (encore.length) r.reprompt = { directives: [joue(encore, "relance")] };
     console.log("HAL : prêt en " + (Date.now() - c.depart) + " ms");
-    return sortie();
-  } catch (e) { console.log("HAL remplacé par la voix de secours : " + e.message); }
+    return sortie("HAL");
+  } catch (e) { c.motif = e.message; console.log("HAL remplacé par la voix de secours : " + e.message); }
   // sans HAL, ou s'il n'est pas pret
   const dit = x => parole(c.style ? enHal(x) : x);
   r.outputSpeech = dit(c.style && m.dave ? DAVE + (m.seul ? "" : " " + m.texte) : m.texte);
   if (m.relance) r.reprompt = { outputSpeech: dit(c.style ? DAVE + (m.relance === true ? "" : " " + m.relance) : "Je t'écoute toujours.") };
-  return sortie();
+  return sortie(c.style ? "Mathieu, en secours : " + String(c.motif || "").replace(/\s+/g, " ").slice(0, 220) : "");
 }
 
 async function lire(url, clef, corps) {
@@ -527,13 +530,16 @@ export default {
     const peut = Object.keys((((a.context || {}).System || {}).device || {}).supportedInterfaces || {}).some(x => x.startsWith("Alexa.Presentation.APL"));
     let hal = style && peut && !!(env.GEMINI || "").trim();
     if (hal && env.TABLEAU && await env.TABLEAU.get("hal-panne", "text")) hal = false;
-    if (style && !hal) console.log("Voix de secours : " + (!peut ? "l'interface Alexa Presentation Language n'est pas activée dans la skill" : !env.GEMINI ? "il manque GEMINI" : "HAL en panne depuis moins de dix minutes"));
+    const motif = !style || hal ? "" : !peut ? "l'interface Alexa Presentation Language n'est pas activée dans la skill" : !(env.GEMINI || "").trim() ? "il manque GEMINI dans Cloudflare" : "Alexa n'a pas pu jouer HAL il y a moins de dix minutes";
+    if (motif) console.log("Voix de secours : " + motif);
     const fond = p => { if (ctx && ctx.waitUntil) ctx.waitUntil(p); };
-    const c = { env, depart, hal, style, fond, origine: adresse.origin };
-    if (r.type === "LaunchRequest") {
+    const c = { env, depart, hal, style, fond, motif, origine: adresse.origin };
+    // redire « lance optimus prime » quand Optimus est deja ouvert le fait simplement saluer de nouveau
+    const deja = r.type === "IntentRequest" && /^(DemandeIntent|Ordre(Lance|Ouvre))$/.test(r.intent.name) && /^((lance|ouvre) )?optimus( prime)?$/i.test((((r.intent.slots || {}).phrase || {}).value || "").trim());
+    if (r.type === "LaunchRequest" || deja) {
       if (style) fond(capteurs(env).catch(() => {}));          // les mesures sont lues pendant le bonjour
       const prenom = (env.PRENOM || "").trim();
-      return rendre({ son: style ? "bonjour" : "", texte: style ? "Bonjour" + (prenom ? " " + prenom : "") + ", je suis Hal neuf mille." : (env.ACCUEIL || "Oui ?").trim(), ouvert: true, relance: true }, c);
+      return rendre({ son: style ? "bonjour" : "", texte: style ? "Bonjour" + (prenom ? " " + prenom : "") + ", je suis Hal neuf mille." : (env.ACCUEIL || "Oui ?").trim(), ouvert: true, relance: true, ...(deja ? { attributs: { avant: (((a.session || {}).attributes || {}).avant || []).slice(-3) } } : {}) }, c);
     }
     if (r.type !== "IntentRequest") return rendre({ texte: "Je n'ai pas compris.", dave: true, seul: true }, c);
     const nom = r.intent.name;
