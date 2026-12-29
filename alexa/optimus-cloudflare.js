@@ -191,14 +191,14 @@ function echantillons(o, p, pas, r, i, f) {
 async function servir(request, env) {
   const p = new URL(request.url).pathname.split("/"), h = { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600" };
   const fixe = SONS[(p[2] || "").replace(/\.mp3$/, "")];
-  if (fixe && p.length === 3) return new Response(octets(fixe), { headers: { ...h, "Content-Type": "audio/mpeg" } });
+  if (fixe && p.length === 3) { const o = octets(fixe); return new Response(o, { headers: { ...h, "Content-Type": "audio/mpeg", "Content-Length": String(o.length) } }); }
   let texte = "";
   try { texte = new TextDecoder().decode(octets((p[3] || "").replace(/\.wav$/, "").replace(/-/g, "+").replace(/_/g, "/"))); } catch (e) { /* adresse abimee */ }
   if (!texte || (env.CODE || "").trim().length < 16 || p[2] !== await sceau(texte, env)) return new Response("Refusé", { status: 403 });
-  try { return new Response(wav(adoucir(ouvrir((await son(texte, env, true)).o))), { headers: { ...h, "Content-Type": "audio/wav" } }); } catch (e) { console.log("Son : " + e.message); return new Response("Son absent", { status: 502 }); }
+  try { const o = wav(adoucir(ouvrir((await son(texte, env, true)).o))); return new Response(o, { headers: { ...h, "Content-Type": "audio/wav", "Content-Length": String(o.length) } }); } catch (e) { console.log("Son : " + e.message); return new Response("Son absent", { status: 502 }); }
 }
 
-const joue = (sources, jeton) => ({ type: "Alexa.Presentation.APLA.RenderDocument", token: jeton, document: { version: "0.91", type: "APLA", mainTemplate: { items: [{ type: "Sequencer", items: sources.map(x => typeof x === "number" ? { type: "Silence", duration: x } : { type: "Audio", source: x }) }] } } });
+const joue = (sources, jeton) => ({ type: "Alexa.Presentation.APLA.RenderDocument", token: jeton, document: { version: "0.91", type: "APLA", mainTemplate: { parameters: ["payload"], item: { type: "Sequencer", items: sources.map(x => typeof x === "number" ? { type: "Silence", duration: x } : { type: "Audio", source: x }) } } }, datasources: {} });
 
 /** Fabrique la reponse envoyee a Alexa. m : texte, dave (la phrase celebre avant), seul (elle suffit), son (phrase enregistree), ouvert, relance, attributs. */
 async function rendre(m, c) {
@@ -497,7 +497,11 @@ async function confirmer(attente, env, ctx, depart, delai) {
 export default {
   async fetch(request, env, ctx) {
     const depart = Date.now(), adresse = new URL(request.url), chemin = adresse.pathname;
-    if (request.method === "GET" && chemin.startsWith("/son/")) return servir(request, env);
+    if ((request.method === "GET" || request.method === "HEAD") && chemin.startsWith("/son/")) {
+      const s = await servir(request, env);
+      console.log("Son demandé : " + request.method + " " + s.status + " " + chemin.slice(0, 20) + " | " + (request.headers.get("user-agent") || "").slice(0, 60));
+      return s;                                            // pour HEAD, Cloudflare n'envoie que les en-tetes
+    }
     if (request.method !== "POST") return new Response("Optimus est en ligne.");
     // seul Amazon connait l'adresse complete, avec le code : sans lui, rien n'est lu
     const code = (env.CODE || "").trim();
