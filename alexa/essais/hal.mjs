@@ -37,5 +37,6 @@ gemini=429;plan={dire:"Il fait 9,2 degrés.",actions:[]};x=await post(I("Demande
 gemini="ok";{const p=env.TABLEAU.put;env.TABLEAU.put=async(k,v)=>{if(k.startsWith("son:"))await new Promise(f=>setTimeout(f,9000));return p(k,v)};plan={dire:"Il fait 9,4 degrés.",actions:[]};gemini="ok";const t0=Date.now();x=await post(I("DemandeIntent","x"));ok("rangement lent : HAL quand meme",!!x.directives&&Date.now()-t0<7900&&!sons(x).some(s=>!s.startsWith("https://")),ses.voix);env.TABLEAU.put=p;}
 lent=9500;plan={dire:"Il fait 9,3 degrés.",actions:[]};let d=Date.now();x=await post(I("DemandeIntent","x"));d=Date.now()-d;ok("Gemini trop lent : Mathieu a l'heure",x.outputSpeech&&d<7900,d);lent=0;
 await post({type:"Alexa.Presentation.APLA.RuntimeError",errors:[{type:"RENDER_ERROR"}]});x=await post(I("AMAZON.NoIntent"));ok("Alexa n'a pas joue le son : Mathieu ensuite",!!x.outputSpeech);
+x=await post({type:"LaunchRequest"});ok("bonjour de secours : Mathieu ne se dit pas HAL",x.outputSpeech.ssml.includes(">Bonjour Camille.<"),JSON.stringify(x));
 x=await post({type:"LaunchRequest"},{...env,VOIX:"",ACCUEIL:""});ok("sans HAL : comme avant",x.outputSpeech.text==="Oui ?"&&x.reprompt.outputSpeech.text==="Je t'écoute toujours.");
 process.exit();

@@ -235,7 +235,7 @@ async function rendre(m, c) {
   } catch (e) { c.motif = e.message; console.log("HAL remplacé par la voix de secours : " + e.message); }
   // sans HAL, ou s'il n'est pas pret
   const dit = x => parole(c.style ? enHal(x) : x);
-  r.outputSpeech = dit(c.style && m.dave ? DAVE + (m.seul ? "" : " " + m.texte) : m.texte);
+  r.outputSpeech = dit(c.style && m.dave ? DAVE + (m.seul ? "" : " " + m.texte) : c.style && m.secours || m.texte);
   if (m.relance) r.reprompt = { outputSpeech: dit(c.style ? DAVE + (m.relance === true ? "" : " " + m.relance) : "Je t'écoute toujours.") };
   return sortie(c.style ? "Mathieu, en secours : " + String(c.motif || "").replace(/\s+/g, " ").slice(0, 220) + duree() : "");
 }
@@ -560,7 +560,7 @@ export default {
     if (r.type === "LaunchRequest" || deja) {
       if (style) fond(capteurs(env, true).then(x => env.TABLEAU && x.capteurs.length && !x.pannes.length ? env.TABLEAU.put("mesures", JSON.stringify(x), { expirationTtl: 120 }) : null).catch(() => {}));          // les mesures sont lues pendant le bonjour
       const prenom = (env.PRENOM || "").trim();
-      return rendre({ son: style ? "bonjour" : "", texte: style ? "Bonjour" + (prenom ? " " + prenom : "") + ", je suis Hal neuf mille." : (env.ACCUEIL || "Oui ?").trim(), ouvert: true, relance: true, ...(deja ? { attributs: { avant: (((a.session || {}).attributes || {}).avant || []).slice(-3) } } : {}) }, c);
+      return rendre({ son: style ? "bonjour" : "", secours: "Bonjour" + (prenom ? " " + prenom : "") + ".", texte: style ? "Bonjour" + (prenom ? " " + prenom : "") + ", je suis Hal neuf mille." : (env.ACCUEIL || "Oui ?").trim(), ouvert: true, relance: true, ...(deja ? { attributs: { avant: (((a.session || {}).attributes || {}).avant || []).slice(-3) } } : {}) }, c);
     }
     if (r.type !== "IntentRequest") return rendre({ texte: "Je n'ai pas compris.", dave: true, seul: true }, c);
     const nom = r.intent.name;
