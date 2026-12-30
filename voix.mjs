@@ -29,6 +29,9 @@ const essai = async (nom, textes, tempo) => {
   dit("ESSAI", nom, Math.max(...r.map((p) => p.s)).toFixed(2) + "s");
   S.push("SON " + nom + " " + readFileSync(`/tmp/fini_${nom}.mp3`).toString("base64"));
 };
-for (const a of [["V7_maison", MAISON, 0.96], ["V7_Dave_1", [[D, 0.3, "", 1]], 0.98], ["V7_Dave_2", [[D, 0.3, SEC, 1]], 1], ["V7_Dave_3", [["Je suis désolé, Dave.", 0.35, SEC, 1], ["J'ai bien peur de ne pas pouvoir faire ça.", 0.3, SEC, 1]], 1]])
+const S9 = "Un ordinateur intelligent et omniscient qui parle calmement, sans émotion apparente, avec une précision parfaite. Ton égal, courtois et distant.";
+const P1 = "Je suis désolé, Dave.", P2 = "J'ai bien peur de ne pas pouvoir faire ça.";
+for (const a of [["V9_Dave_1_pause", [[P1 + " <short pause> " + P2, 0.3, S9, 1]], 1], ["V9_Dave_2_points", [["Je suis désolé, Dave... J'ai bien peur de ne pas pouvoir faire ça.", 0.3, S9, 1]], 1], ["V9_Dave_3_silence", [[P1, 0.55, S9, 1], [P2, 0.3, S9, 1]], 1], ["V9_Dave_4_calme", [[P1, 0.55, "Voix calme, égale, sans émotion apparente, précision parfaite.", 1], [P2, 0.3, "Voix calme, égale, sans émotion apparente, précision parfaite.", 1]], 0.97],
+  ["instant", [["Un instant, Philippe.", 0.2, ""]], 0.96], ["poursuivre", [["Souhaitez-vous que je poursuive ?", 0.2, ""]], 0.96], ["attente", [["Ma réponse est presque prête.", 0.42, ""], ["Souhaitez-vous l'entendre ?", 0.2, ""]], 0.96]])
   try { await essai(...a); } catch (e) { dit("ERREUR", a[0], String(e.stack).slice(0, 400)); }
 writeFileSync("/tmp/s.json", JSON.stringify(S));
