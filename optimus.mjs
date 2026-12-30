@@ -393,7 +393,7 @@ async function claude(consigne, env, depart, fil) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", signal: AbortSignal.timeout(Math.max(1000, 7000 - (Date.now() - depart))),
     headers: { "x-api-key": (env.CLAUDE || "").trim(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: 1500, ...(fil ? { stream: true, thinking: { type: "disabled" } } : {}), messages: [{ role: "user", content: consigne }] })
+    body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: 1500, ...(fil ? { stream: true, ...(fil.reflechir ? {} : { thinking: { type: "disabled" } }) } : {}), messages: [{ role: "user", content: consigne }] })
   });
   if (!r.ok) { console.log("Claude : erreur " + r.status); throw new Error(r.status === 401 ? "La clef Claude est refusée." : "Claude ne répond pas pour l'instant."); }
   if (fil && (r.headers.get("content-type") || "").includes("event-stream")) {
@@ -659,8 +659,10 @@ export default {
     if (nom === "DemandeIntent" || verbe) {
       const v = (((r.intent.slots || {}).phrase || {}).value || "").trim(), phrase = verbe && v ? verbe + " " + v : v;
       if (!phrase) return dire("Je n'ai rien entendu. Répète ?", {}, true, { dave: true, seul: true });
+      const fil = hal && !verbe ? x => auFil(x, c) : null;
+      if (fil) fil.reflechir = /^(et|idem|pareil)(?![a-zà-ÿ])/i.test(phrase);      // « et l'humidite ? » : il faut se souvenir de la piece
       let p;
-      try { p = await comprendre(phrase, avant, env, depart, !!verbe, style, c.temps, hal && !verbe ? x => auFil(x, c) : null); } catch (e) { console.log("Echec : " + e.message); p = { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie.", rate: true }; }
+      try { p = await comprendre(phrase, avant, env, depart, !!verbe, style, c.temps, fil); } catch (e) { console.log("Echec : " + e.message); p = { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie.", rate: true }; }
       console.log("Entendu : " + phrase + " | Réponse : " + p.dire + " | " + (Date.now() - depart) + " ms");
       return dire(p.dire, { avant: [...avant, [phrase, p.dire]], ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true, { dave: p.rate, seul: p.seul, partie: !p.actions, relance: style && p.actions ? "Rien n'a été fait." : undefined });
     }
