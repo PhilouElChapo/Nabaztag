@@ -10,7 +10,7 @@ const nombre = n => n.toFixed(1).replace(/\.0$/, "").replace(".", ",");
 const ALARME = /alarme|sir[èe]ne/i;
 const VOIX = { mathieu: "Mathieu", celine: "Celine", céline: "Celine", lea: "Lea", léa: "Lea" };
 let voix = "";
-const SONS = {};                                           // phrases enregistrees d'avance (mp3 en base64) : bonjour, dave
+const SONS = {};                                           // phrases enregistrees d'avance (mp3 en base64) : bonjour, dave, instant, poursuivre, attente
 const VERBES = { Allume: "allume", Eteins: "éteins", Coupe: "coupe", Mets: "mets", Passe: "passe", Regle: "règle", Baisse: "baisse", Monte: "monte", Active: "active", Desactive: "désactive", Ouvre: "ouvre", Ferme: "ferme", Lance: "lance", Arrete: "arrête", Remonte: "remonte", Descends: "descends", Arme: "arme", Desarme: "désarme" };
 const vus = new Map(), modeles = new Map();
 let listeQuand = 0;
@@ -54,7 +54,14 @@ const VOUS = [["Tu confirmes une deuxième fois ?", "Confirmez-vous une seconde 
   ["L'ordre est envoyé, mais l'appareil ne l'a pas encore confirmé.", "L'appareil n'a pas confirmé l'ordre. Vérifiez-le, je vous prie."]];
 const vouvoyer = t => VOUS.reduce((x, [a, b]) => x.replace(a, b), t);
 const enHal = t => enLettres(vouvoyer(t));
-const phrases = t => enHal(t).split(/(?<=[.?!…])\s+/).map(x => x.trim()).filter(x => /[a-zà-ÿ]/i.test(x));
+const phrases = t => enHal(t).split(/(?<=[.?!…])\s+/).map(x => x.trim()).filter(x => /[a-zà-ÿ]/i.test(x)).flatMap(couper);
+/** Une phrase trop longue serait fabriquee trop tard : elle est dite en plusieurs, coupee aux virgules. */
+function couper(x) {
+  if (x.length <= 95) return [x];
+  const l = [];
+  for (const m of x.split(/, /)) { const d = l.length - 1; if (d >= 0 && l[d].length + m.length < 80) l[d] += ", " + m; else l.push(m); }
+  return l.map((y, i) => y[0].toUpperCase() + y.slice(1) + (i < l.length - 1 ? "." : ""));
+}
 // celles qui reviennent souvent restent gardees un mois ; les autres une heure
 const COURANTE = t => t.length < 45 && !/ degré/.test(t);
 
@@ -200,6 +207,41 @@ async function servir(request, env) {
   try { const o = wav(adoucir(ouvrir((await son(texte, env, true)).o))); return new Response(o, { headers: { ...h, "Content-Type": "audio/wav", "Content-Length": String(o.length) } }); } catch (e) { console.log("Son : " + e.message); return new Response("Son absent", { status: 502 }); }
 }
 
+/** Met une phrase en fabrication, une seule fois par demande. */
+function prevoir(x, c, cherche) {
+  let e = c.sons.get(x);
+  if (!e) {
+    e = { x, adresse: "" };
+    e.p = son(x, c.env, cherche || COURANTE(x), k => { e.adresse = c.origine + "/son/" + k + "/" + url64(x) + ".wav"; c.temps.gemini = Date.now() - c.depart - (c.temps.capteurs || 0) - (c.temps.claude || 0); });
+    e.p.catch(() => {});
+    c.sons.set(x, e);
+  }
+  return e;
+}
+
+/** Pendant que Claude ecrit encore, les phrases deja finies partent chez Gemini. Des la troisieme, HAL fait patienter. */
+function auFil(brut, c) {
+  const m = /"dire"\s*:\s*"((?:[^"\\]|\\.)*)("?)/.exec(brut);
+  if (!m) return;
+  let x;
+  try { x = JSON.parse('"' + m[1] + '"'); } catch (e) { return; }
+  if (!m[2]) { const f = [...x.matchAll(/[.?!…](?=\s)/g)].pop(); if (!f) return; x = x.slice(0, f.index + 1); }
+  const l = phrases(x);
+  l.forEach(y => prevoir(y, c));
+  if (l.length > 2 && !c.patience) c.patience = patienter(c);
+}
+
+/** « Un instant », dit par Alexa pendant le calcul. Cela n'allonge pas les 8 secondes. */
+async function patienter(c) {
+  const s = c.systeme || {};
+  if (!SONS.instant || !s.apiAccessToken || !/^https:\/\/api(\.[a-z]+)?\.amazonalexa\.com$/.test(s.apiEndpoint || "")) return;
+  try {
+    const r = await fetch(s.apiEndpoint + "/v1/directives", { method: "POST", signal: AbortSignal.timeout(1500), headers: { Authorization: "Bearer " + s.apiAccessToken, "content-type": "application/json" },
+      body: JSON.stringify({ header: { requestId: c.demande }, directive: { type: "VoicePlayer.Speak", speech: '<speak><audio src="' + c.origine + '/son/instant.mp3"/></speak>' } }) });
+    if (!r.ok) console.log("Un instant : erreur " + r.status);
+  } catch (e) { console.log("Un instant : " + e.message); }
+}
+
 const joue = (sources, jeton) => ({ type: "Alexa.Presentation.APLA.RenderDocument", token: jeton, document: { version: "0.91", type: "APLA", mainTemplate: { parameters: ["payload"], item: { type: "Sequencer", items: sources.map(x => typeof x === "number" ? { type: "Silence", duration: x } : { type: "Audio", source: x }) } } }, datasources: {} });
 
 /** Fabrique la reponse envoyee a Alexa. m : texte, dave (la phrase celebre avant), seul (elle suffit), son (phrase enregistree), ouvert, relance, attributs. */
@@ -210,31 +252,43 @@ async function rendre(m, c) {
   };
   const base = c.origine + "/son/";
   // la reponse ecrite, pour l'appli Alexa du telephone ; jamais aux appareils a ecran, pour ne pas allumer une television
-  if (c.style && !c.vue) r.card = { type: "Simple", title: "HAL 9000", content: (m.dave ? DAVE + (m.seul ? "" : "\n") : "") + (m.dave && m.seul ? "" : vouvoyer(m.texte)) };
+  if (c.style && !c.vue) r.card = { type: "Simple", title: "HAL 9000", content: (m.dave ? DAVE + (m.seul ? "" : "\n") : "") + (m.dave && m.seul ? "" : vouvoyer(m.texte)).replace(/À/g, "A").replace(/[ÉÈÊ]/g, "E") };
   const duree = () => " (" + Object.entries({ ...c.temps, total: Date.now() - c.depart }).map(([k, v]) => k + " " + (v / 1000).toFixed(1).replace(".", ",") + " s").join(", ") + ")";
   if (c.hal) try {
-    const suite = [], attente = [], debut = Date.now();
-    let prets = 0;
-    const dis = (l, x) => { l.push(l.length ? (/\?$/.test(x) ? 520 : 420) : 300, x); const i = l.length - 1; attente.push(son(x, c.env, COURANTE(x), k => { l[i] = base + k + "/" + url64(x) + ".wav"; prets++; c.temps.gemini = Date.now() - debut; })); };
+    let suite = [];
+    const attente = [], debut = Date.now();
+    const dis = (l, x) => { const e = prevoir(x, c, m.reprise); l.push(l.length ? (/\?$/.test(x) ? 520 : 420) : 300, e); attente.push(e); };
     const connue = (l, k, x) => { if (SONS[k]) l.push(base + k + ".mp3"); else phrases(x).forEach(y => dis(l, y)); };
     if (m.son) connue(suite, m.son, m.texte);
     if (m.dave) { connue(suite, "dave", DAVE); if (!m.seul) suite.push(250); }
     if (!m.son && !(m.dave && m.seul)) phrases(m.texte).forEach(x => dis(suite, x));
-    const encore = [];
+    let encore = [];
     if (m.relance) { connue(encore, "dave", DAVE); if (m.relance !== true) { encore.push(250); phrases(m.relance).forEach(x => dis(encore, x)); } }
-    const tout = Promise.all(attente);
-    tout.catch(() => {});
-    c.fond(Promise.allSettled(attente));
-    let minuteur;
-    await Promise.race([tout, new Promise((_, non) => { minuteur = setTimeout(() => non(new Error("voix trop lente")), Math.max(0, LIMITE - (Date.now() - c.depart))); })]).catch(e => { if (prets < attente.length) throw e; }).finally(() => clearTimeout(minuteur));
-    c.temps.rangement = Date.now() - debut - (c.temps.gemini || 0);
+    const tout = Promise.allSettled(attente.map(e => e.p));
+    c.fond(tout);
+    let minuteur, panne = null, tard = false;
+    await Promise.race([tout.then(l => { const x = l.find(y => y.status === "rejected"); panne = x && x.reason; }), new Promise(f => { minuteur = setTimeout(() => { tard = true; f(); }, Math.max(0, LIMITE - (Date.now() - c.depart))); })]);
+    clearTimeout(minuteur);
+    if (c.patience) await Promise.race([c.patience, new Promise(f => setTimeout(f, 200))]);
+    c.temps.attente = Date.now() - debut;
+    const manque = suite.findIndex(x => x.x && !x.adresse);
+    if (attente.some(e => !e.adresse)) {
+      // reponse longue : HAL dit ce qui est pret, puis propose la suite. Jamais pour un ordre, dont la question doit etre entendue en entier.
+      const debutPret = manque > 0 && suite.slice(0, manque).some(x => x.adresse);
+      if (!m.partie || encore.length || manque < 0 || !SONS.poursuivre || !(tard || debutPret)) throw panne || new Error("voix trop lente");
+      const reste = suite.slice(manque).filter(x => x.x).map(x => x.x);
+      suite = debutPret ? [...suite.slice(0, manque - 1), 520, base + "poursuivre.mp3"] : [base + "attente.mp3"];
+      m.attributs = { ...(m.attributs || {}), suite: reste };
+      r.shouldEndSession = false;
+    }
+    suite = suite.map(x => x.adresse || x); encore = encore.map(x => x.adresse || x);
     // une phrase enregistree passe par le chemin ordinaire d'Alexa ; les phrases neuves, en WAV, par APL Audio
     const simple = l => l.every(x => typeof x === "number" || x.endsWith(".mp3")) && { type: "SSML", ssml: "<speak>" + l.filter(x => typeof x === "string").map(x => '<audio src="' + x + '"/>').join("") + "</speak>" };
     const s1 = simple(suite), s2 = encore.length && simple(encore);
     if (s1) r.outputSpeech = s1; else r.directives = [joue(suite, "optimus")];
     if (encore.length) r.reprompt = s2 ? { outputSpeech: s2 } : { directives: [joue(encore, "relance")] };
     console.log("HAL : prêt en " + (Date.now() - c.depart) + " ms");
-    return sortie("HAL" + duree());
+    return sortie("HAL" + (m.attributs && m.attributs.suite ? ", en deux fois" : "") + duree());
   } catch (e) { c.motif = e.message; console.log("HAL remplacé par la voix de secours : " + e.message); }
   // sans HAL, ou s'il n'est pas pret
   const dit = x => parole(c.style ? enHal(x) : x);
@@ -334,13 +388,34 @@ async function lireCapteurs(env) {
   return r;
 }
 
-async function claude(consigne, env, depart) {
+// « fil » : une question. Claude repond sans reflexion prealable, 0,6 s au lieu de 4 ; pour un ordre, il garde sa reflexion.
+async function claude(consigne, env, depart, fil) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", signal: AbortSignal.timeout(Math.max(1000, 7000 - (Date.now() - depart))),
     headers: { "x-api-key": (env.CLAUDE || "").trim(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: 1500, messages: [{ role: "user", content: consigne }] })
+    body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: 1500, ...(fil ? { stream: true, ...(fil.reflechir ? {} : { thinking: { type: "disabled" } }) } : {}), messages: [{ role: "user", content: consigne }] })
   });
   if (!r.ok) { console.log("Claude : erreur " + r.status); throw new Error(r.status === 401 ? "La clef Claude est refusée." : "Claude ne répond pas pour l'instant."); }
+  if (fil && (r.headers.get("content-type") || "").includes("event-stream")) {
+    let texte = "", reste = "";
+    const lecteur = r.body.getReader(), d = new TextDecoder();
+    for (;;) {
+      const { value, done } = await lecteur.read();
+      if (done) break;
+      reste += d.decode(value, { stream: true });
+      const lignes = reste.split("\n");
+      reste = lignes.pop();
+      let point = false;
+      for (const l of lignes) {
+        if (!l.startsWith("data:")) continue;
+        const x = JSON.parse(l.slice(5));
+        if (x.type === "error") throw new Error("Claude ne répond pas pour l'instant.");
+        if (x.type === "content_block_delta" && x.delta && x.delta.type === "text_delta") { texte += x.delta.text; point = point || /[.?!…"]/.test(x.delta.text); }
+      }
+      if (point) fil(texte);
+    }
+    return texte.trim();
+  }
   return ((await r.json()).content || []).filter(x => x.type === "text").map(x => x.text).join(" ").trim();
 }
 
@@ -440,7 +515,7 @@ function consigne(phrase, avant, env, mesures, tab, style) {
     "On te dit maintenant : « " + phrase + " »\n" +
     "Réponds uniquement par ce JSON : {\"dire\":\"ta réponse\",\"actions\":[{\"appareil\":numéro,\"ordre\":\"on|off|dim|up|down|stop|mode|temp\",\"mode\":\"code du mode\",\"valeur\":nombre}]" + (style ? ",\"impossible\":false" : "") + "}\n" +
     (style ? "« impossible » vaut true seulement si tu ne peux pas répondre ou obéir. Dans ce cas, « dire » donne seulement la cause, en une phrase, sans t'excuser.\n" : "") +
-    "Pour une question : « actions » reste vide et « dire » répond en français, directement, en deux phrases courtes au plus, sans liste ni symbole, avec exactement les valeurs ci-dessus. " +
+    "Pour une question : « actions » reste vide et « dire » répond en français, directement, " + (style ? "en une seule phrase courte s'il n'y a qu'une mesure. S'il y en a plusieurs, des phrases complètes de quinze mots au plus, chacune pour deux pièces, comme : Il fait 19 degrés dans l'entrée et 18,5 degrés dans la cuisine. Nomme le lieu une fois quand il change, n'oublie aucune pièce demandée, et rien d'autre : ni introduction, ni commentaire. Aucun" : "en deux phrases courtes au plus, sans liste ni") + " symbole, avec exactement les valeurs ci-dessus. " +
     "Réponds seulement à ce qui est demandé, sans parler des autres capteurs. Une question courte, comme « et l'humidité », porte sur la pièce et le lieu de la question posée juste avant, pas des plus anciennes. " +
     "Si le nom d'une pièce existe dans plusieurs lieux et que la demande ne précise pas, donne chacun. S'il n'y a pas de capteur correspondant, dis-le simplement.\n" +
     "Pour une commande : remplis « actions », la confirmation sera demandée à ta place. Quand le nom dit correspond exactement à un appareil, prends celui-là seul, même si d'autres noms commencent pareil. " +
@@ -449,12 +524,12 @@ function consigne(phrase, avant, env, mesures, tab, style) {
 }
 
 /** Rend ce qu'il faut dire et, pour une commande, les actions qui attendent le « oui ». */
-async function comprendre(phrase, avant, env, depart, ordre, style, temps) {
+async function comprendre(phrase, avant, env, depart, ordre, style, temps, fil) {
   const [tab, mesures] = await Promise.all([tableau(env), ordre ? null : capteurs(env)]);
   temps.capteurs = Date.now() - depart;
   if (ordre && !tab.envoye) return { dire: "Je n'ai pas encore ton tableau d'appareils. Envoie-le depuis l'appli du lapin, onglet Maison.", rate: true };
   if (mesures && !mesures.capteurs.length && !tab.fiches.length) return { dire: mesures.pannes.length ? "Je n'arrive pas à lire les capteurs " + mesures.pannes.join(" et ") + "." : "Je n'ai trouvé aucun capteur. Vérifie les clefs dans Cloudflare.", rate: true };
-  const brut = await claude(consigne(phrase, avant, env, mesures, tab, style), env, depart);
+  const brut = await claude(consigne(phrase, avant, env, mesures, tab, style), env, depart, fil);
   temps.claude = Date.now() - depart - temps.capteurs;
   let o;
   try { o = JSON.parse(brut.slice(brut.indexOf("{"), brut.lastIndexOf("}") + 1)); } catch (e) { return /[{}]/.test(brut) || !brut ? { dire: "Je n'ai pas bien compris, répète.", rate: true, seul: true } : { dire: brut }; }
@@ -557,7 +632,7 @@ export default {
     const motif = !style || hal ? "" : !peut ? "l'interface Alexa Presentation Language n'est pas activée dans la skill" : !(env.GEMINI || "").trim() ? "il manque GEMINI dans Cloudflare" : "Alexa n'a pas pu jouer HAL il y a moins de dix minutes";
     if (motif) console.log("Voix de secours : " + motif);
     const fond = p => { if (ctx && ctx.waitUntil) ctx.waitUntil(p); };
-    const c = { env, depart, hal, style, fond, motif, vue, temps: {}, origine: adresse.origin };
+    const c = { env, depart, hal, style, fond, motif, vue, temps: {}, sons: new Map(), systeme: (a.context || {}).System, demande: r.requestId, origine: adresse.origin };
     // redire « lance optimus prime » quand Optimus est deja ouvert le fait simplement saluer de nouveau
     const deja = r.type === "IntentRequest" && /^(DemandeIntent|Ordre(Lance|Ouvre))$/.test(r.intent.name) && /^((lance|ouvre) )?optimus( prime)?$/i.test((((r.intent.slots || {}).phrase || {}).value || "").trim());
     if (r.type === "LaunchRequest" || deja) {
@@ -569,6 +644,7 @@ export default {
     const nom = r.intent.name;
     const att = (a.session || {}).attributes || {}, avant = (att.avant || []).slice(-3);
     const dire = (t, plus, ouvert, m) => rendre({ texte: t, ouvert, attributs: { avant, ...plus }, ...m }, c);
+    if (nom === "AMAZON.YesIntent" && !att.attente && Array.isArray(att.suite)) return dire(att.suite.slice(0, 40).map(String).join(" "), {}, true, { partie: true, reprise: true });
     if (nom === "AMAZON.YesIntent") {
       const x = att.attente;
       if (!x || !Array.isArray(x.actions) || Date.now() - x.quand > 60000) return dire("Il n'y a rien à confirmer.", {}, true);
@@ -583,10 +659,12 @@ export default {
     if (nom === "DemandeIntent" || verbe) {
       const v = (((r.intent.slots || {}).phrase || {}).value || "").trim(), phrase = verbe && v ? verbe + " " + v : v;
       if (!phrase) return dire("Je n'ai rien entendu. Répète ?", {}, true, { dave: true, seul: true });
+      const fil = hal && !verbe ? x => auFil(x, c) : null;
+      if (fil) fil.reflechir = /^(et|idem|pareil)(?![a-zà-ÿ])/i.test(phrase);      // « et l'humidite ? » : il faut se souvenir de la piece
       let p;
-      try { p = await comprendre(phrase, avant, env, depart, !!verbe, style, c.temps); } catch (e) { console.log("Echec : " + e.message); p = { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie.", rate: true }; }
+      try { p = await comprendre(phrase, avant, env, depart, !!verbe, style, c.temps, fil); } catch (e) { console.log("Echec : " + e.message); p = { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie.", rate: true }; }
       console.log("Entendu : " + phrase + " | Réponse : " + p.dire + " | " + (Date.now() - depart) + " ms");
-      return dire(p.dire, { avant: [...avant, [phrase, p.dire]], ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true, { dave: p.rate, seul: p.seul, relance: style && p.actions ? "Rien n'a été fait." : undefined });
+      return dire(p.dire, { avant: [...avant, [phrase, p.dire]], ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true, { dave: p.rate, seul: p.seul, partie: !p.actions, relance: style && p.actions ? "Rien n'a été fait." : undefined });
     }
     if (nom === "AMAZON.StopIntent" || nom === "AMAZON.CancelIntent" || nom === "AMAZON.NavigateHomeIntent") return rendre({ texte: "Au revoir." }, c);
     if (nom === "AMAZON.HelpIntent") return rendre({ texte: "Dis par exemple : donne-moi la température du salon.", ouvert: true }, c);
