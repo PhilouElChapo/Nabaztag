@@ -252,7 +252,7 @@ async function rendre(m, c) {
   };
   const base = c.origine + "/son/";
   // la reponse ecrite, pour l'appli Alexa du telephone ; jamais aux appareils a ecran, pour ne pas allumer une television
-  if (c.style && !c.vue) r.card = { type: "Simple", title: "HAL 9000", content: (m.dave ? DAVE + (m.seul ? "" : "\n") : "") + (m.dave && m.seul ? "" : vouvoyer(m.texte)) };
+  if (c.style && !c.vue) r.card = { type: "Simple", title: "HAL 9000", content: (m.dave ? DAVE + (m.seul ? "" : "\n") : "") + (m.dave && m.seul ? "" : vouvoyer(m.texte)).replace(/À/g, "A").replace(/[ÉÈÊ]/g, "E") };
   const duree = () => " (" + Object.entries({ ...c.temps, total: Date.now() - c.depart }).map(([k, v]) => k + " " + (v / 1000).toFixed(1).replace(".", ",") + " s").join(", ") + ")";
   if (c.hal) try {
     let suite = [];
@@ -388,11 +388,12 @@ async function lireCapteurs(env) {
   return r;
 }
 
+// « fil » : une question. Claude repond sans reflexion prealable, 0,6 s au lieu de 4 ; pour un ordre, il garde sa reflexion.
 async function claude(consigne, env, depart, fil) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", signal: AbortSignal.timeout(Math.max(1000, 7000 - (Date.now() - depart))),
     headers: { "x-api-key": (env.CLAUDE || "").trim(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: 1500, ...(fil ? { stream: true } : {}), messages: [{ role: "user", content: consigne }] })
+    body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: 1500, ...(fil ? { stream: true, thinking: { type: "disabled" } } : {}), messages: [{ role: "user", content: consigne }] })
   });
   if (!r.ok) { console.log("Claude : erreur " + r.status); throw new Error(r.status === 401 ? "La clef Claude est refusée." : "Claude ne répond pas pour l'instant."); }
   if (fil && (r.headers.get("content-type") || "").includes("event-stream")) {
@@ -514,7 +515,7 @@ function consigne(phrase, avant, env, mesures, tab, style) {
     "On te dit maintenant : « " + phrase + " »\n" +
     "Réponds uniquement par ce JSON : {\"dire\":\"ta réponse\",\"actions\":[{\"appareil\":numéro,\"ordre\":\"on|off|dim|up|down|stop|mode|temp\",\"mode\":\"code du mode\",\"valeur\":nombre}]" + (style ? ",\"impossible\":false" : "") + "}\n" +
     (style ? "« impossible » vaut true seulement si tu ne peux pas répondre ou obéir. Dans ce cas, « dire » donne seulement la cause, en une phrase, sans t'excuser.\n" : "") +
-    "Pour une question : « actions » reste vide et « dire » répond en français, directement, " + (style ? "en une seule phrase courte s'il n'y a qu'une mesure. S'il y en a plusieurs, une phrase de douze mots au plus pour deux pièces, et rien d'autre : ni introduction, ni commentaire. Aucun" : "en deux phrases courtes au plus, sans liste ni") + " symbole, avec exactement les valeurs ci-dessus. " +
+    "Pour une question : « actions » reste vide et « dire » répond en français, directement, " + (style ? "en une seule phrase courte s'il n'y a qu'une mesure. S'il y en a plusieurs, des phrases complètes de quinze mots au plus, chacune pour deux pièces, comme : Il fait 19 degrés dans l'entrée et 18,5 degrés dans la cuisine. Nomme le lieu une fois quand il change, n'oublie aucune pièce demandée, et rien d'autre : ni introduction, ni commentaire. Aucun" : "en deux phrases courtes au plus, sans liste ni") + " symbole, avec exactement les valeurs ci-dessus. " +
     "Réponds seulement à ce qui est demandé, sans parler des autres capteurs. Une question courte, comme « et l'humidité », porte sur la pièce et le lieu de la question posée juste avant, pas des plus anciennes. " +
     "Si le nom d'une pièce existe dans plusieurs lieux et que la demande ne précise pas, donne chacun. S'il n'y a pas de capteur correspondant, dis-le simplement.\n" +
     "Pour une commande : remplis « actions », la confirmation sera demandée à ta place. Quand le nom dit correspond exactement à un appareil, prends celui-là seul, même si d'autres noms commencent pareil. " +
