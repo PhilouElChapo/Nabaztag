@@ -494,6 +494,8 @@ async function rafraichir(env, age) {
   if (env.TABLEAU && x.capteurs.length && !x.pannes.length) await env.TABLEAU.put("mesures", JSON.stringify(x), { expirationTtl: 300 });
 }
 const MAISON = /temp[ée]rature|humid|degr[ée]|chaud|froid|chauff|capteur|mesure|maison|appart|salon|séjour|chambre|cuisine|bureau|entrée|lingerie|salle|cave|garage|grenier|terrasse|jardin|frigo|réfrig|cong[ée]l|ext[ée]rieur|int[ée]rieur|dehors|pièce|studio|étage|piscine/i;
+/** Questions dont la reponse change : HAL doit chercher, pas repondre de memoire. */
+const ACTU = /\bmatch|\bscore|gagn[ée]|marqu[ée]|\bbut(s|eur|eurs)?\b|championnat|classement|\bligue\b|coupe d|résultats?\b|actualité|nouvelles|\binfos?\b|premier ministre|ministre|président|\bmaire\b|bourse|prix d|cours d|combien coûte|cette année|cette semaine|en ce moment au|qui est mort/i;
 /** Ne parle pas de la maison : HAL n'attend pas les capteurs plus d'un instant. */
 const ailleurs = (phrase, avant, env) => !/^(et|idem|pareil)(?![a-zà-ÿ])/i.test(phrase) && !MAISON.test(phrase) && !(env.SURNOMS || "").split(/[^\p{L}]+/u).some(x => x.length > 3 && phrase.toLowerCase().includes(x.toLowerCase()));
 const auPlus = (p, ms, sinon) => Promise.race([p, new Promise(f => setTimeout(() => f(sinon), ms))]);
@@ -640,6 +642,7 @@ function consigne(phrase, avant, env, mesures, tab, style, ciel) {
     (env.SURNOMS ? "Surnoms utilisés dans cette maison : " + env.SURNOMS + "\n" : "") +
     avant.map((e, i) => (i === avant.length - 1 ? "Juste avant" : "Plus tôt") + ", on t'a dit : « " + e[0] + " ». Tu as répondu : « " + e[1] + " ».\n").join("") +
     "On te dit maintenant : « " + phrase + " »\n" +
+    (mesures && env.WEB !== "non" && !MAISON.test(phrase) && (ACTU.test(phrase) || (/^(et|qui|quand|combien|où)(?![a-zà-ÿ])/i.test(phrase) && avant.slice(-1).some(e => ACTU.test(e[0])))) ? "La réponse a pu changer : cherche-la d'abord sur le web avec ton outil, en complétant la question avec l'échange précédent s'il le faut, puis réponds. Ne dis jamais qu'il faudrait vérifier.\n" : "") +
     "Réponds uniquement par ce JSON : {\"dire\":\"ta réponse\",\"actions\":[{\"appareil\":numéro,\"ordre\":\"on|off|dim|up|down|stop|mode|temp\",\"mode\":\"code du mode\",\"valeur\":nombre}]" + (style ? ",\"impossible\":false" : "") + "}\n" +
     (style ? "« impossible » vaut true seulement si une mesure ou un appareil de la maison manque ; jamais pour une question de culture générale, d'actualité ou de conversation, à laquelle tu réponds toujours. Dans ce cas, « dire » donne seulement la cause, en une phrase, sans t'excuser.\n" : "") +
     "Pour une question : « actions » reste vide et « dire » répond en français, directement, " + (style ? "en une seule phrase courte s'il n'y a qu'une mesure. S'il y en a plusieurs, des phrases complètes de quinze mots au plus, chacune pour deux pièces, comme : Il fait 19 degrés dans l'entrée et 18,5 degrés dans la cuisine. Chaque phrase a un verbe. Donne seulement la mesure demandée : pas l'humidité si on demande la température. Nomme le lieu une fois quand il change, n'oublie aucune pièce demandée, et rien d'autre : ni introduction, ni commentaire. Aucun" : "en deux phrases courtes au plus, sans liste ni") + " symbole, avec exactement les valeurs ci-dessus. " +
@@ -705,7 +708,7 @@ async function meteo(env, cite) {
 }
 
 async function comprendre(phrase, avant, env, depart, ordre, style, temps, fil) {
-  const parle = !ordre && PARLE_METEO.test([...avant.slice(-1).map(e => e[0]), phrase].join(" ")), regles = lieuxMeteo(env);
+  const suite = /^(et|idem|pareil)(?![a-zà-ÿ])/i.test(phrase) || phrase.length < 16, parle = !ordre && !ACTU.test(phrase) && PARLE_METEO.test([...(suite ? avant.slice(-1).map(e => e[0]) : []), phrase].join(" ")), regles = lieuxMeteo(env);
   const vite = !ordre && ailleurs(phrase, avant, env), chrono = nom => x => { temps[nom] = Date.now() - depart; return x; };
   const [tab, mesures, ciel] = await Promise.all([tableau(env), ordre ? null : vite ? auPlus(capteurs(env), 400, { capteurs: [], pannes: [], tard: true }) : capteurs(env), parle ? auPlus(meteo(env, lieuCite(phrase, regles)).catch(e => { console.log(e.message); return ""; }), 3000, "").then(chrono("meteo")) : ""]);
   temps.capteurs = Date.now() - depart;
