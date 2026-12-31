@@ -341,16 +341,19 @@ async function patienter(c) {
 }
 
 /** L'animation de l'ecran : une ligne de barres rouges qui respire lentement, du centre vers les bords. */
-function animation() {
+function animation(photo) {
   const n = 25, m = 12, barres = [], gestes = [];
   for (let i = 0; i < n; i++) {
     const d = Math.abs(i - m);
-    barres.push({ type: "Frame", id: "b" + i, transform: [{ scaleY: 0.22 }], width: "10dp", height: (70 + (m - d) * 15) + "dp", borderRadius: "5dp", backgroundColor: "#E3241B", opacity: +(0.35 + 0.65 * (1 - d / m)).toFixed(2), spacing: i ? "9dp" : "0dp" });
+    barres.push({ type: "Frame", id: "b" + i, transform: [{ scaleY: 0.22 }], width: "10dp", height: (70 + (m - d) * 15) * (photo ? 0.45 : 1) + "dp", borderRadius: "5dp", backgroundColor: "#E3241B", opacity: +(0.35 + 0.65 * (1 - d / m)).toFixed(2), spacing: i ? "9dp" : "0dp" });
     gestes.push({ type: "AnimateItem", componentId: "b" + i, delay: d * 110, duration: 1500 + (i % 3) * 220, repeatCount: -1, repeatMode: "reverse", easing: "ease-in-out", value: [{ property: "transform", from: [{ scaleY: 0.22 }], to: [{ scaleY: 1 }] }] });
   }
   return { type: "APL", version: "1.8", theme: "dark", onMount: [{ type: "Parallel", commands: gestes }],
     mainTemplate: { parameters: ["payload"], items: [{ type: "Frame", width: "100vw", height: "100vh", backgroundColor: "#050505", items: [{ type: "Container", width: "100vw", height: "100vh", alignItems: "center", justifyContent: "center",
-      items: [{ type: "Container", direction: "row", alignItems: "center", height: "320dp", items: barres }] }] }] } };
+      items: photo ? [
+        { type: "Image", source: photo, width: "100vw", height: "100vh", scale: "best-fit", align: "center", position: "absolute", top: "0dp", left: "0dp" },          // la photo reste telle quelle
+        { type: "Container", direction: "row", alignItems: "center", justifyContent: "center", width: "100vw", height: "130dp", position: "absolute", bottom: "12dp", left: "0dp", items: barres }] :
+        [{ type: "Container", direction: "row", alignItems: "center", height: "320dp", items: barres }] }] }] } };
 }
 
 const joue = (sources, jeton) => ({ type: "Alexa.Presentation.APLA.RenderDocument", token: jeton, document: { version: "0.91", type: "APLA", mainTemplate: { parameters: ["payload"], item: { type: "Sequencer", items: sources.map(x => typeof x === "number" ? { type: "Silence", duration: x } : { type: "Audio", source: x }) } } }, datasources: {} });
@@ -363,12 +366,13 @@ async function rendre(m, c) {
   };
   const base = c.origine + "/son/";
   const fixe = k => c.env.FIXES ? base + c.env.FIXES + "-" + k + ".mp3" : base + k + ".mp3";
-  const image = (c.env.IMAGE || "").trim();
-  if (m.ecran && c.vue && (image.toLowerCase() === "animation" || /^https:\/\/[^\s"<>]+$/.test(image))) r.directives = [{ type: "Alexa.Presentation.APL.RenderDocument", token: "ecran", datasources: {},
-    document: image.toLowerCase() === "animation" ? animation() : { type: "APL", version: "1.8", theme: "dark", mainTemplate: { parameters: ["payload"], items: [{ type: "Image", source: image, width: "100vw", height: "100vh", scale: "best-fit", align: "center" }] } } }];
+  // IMAGE : « animation », une adresse https, ou « animation » suivi d'une adresse pour la vague par-dessus une photo
+  const reglee = (c.env.IMAGE || "").trim(), vague = /^animation(\s|$)/i.test(reglee), image = reglee.replace(/^animation\s*/i, ""), lien = /^https:\/\/[^\s"<>]+$/.test(image);
+  if (m.ecran && c.vue && (vague || lien)) r.directives = [{ type: "Alexa.Presentation.APL.RenderDocument", token: "ecran", datasources: {},
+    document: vague ? animation(lien ? image : "") : { type: "APL", version: "1.8", theme: "dark", mainTemplate: { parameters: ["payload"], items: [{ type: "Image", source: image, width: "100vw", height: "100vh", scale: "best-fit", align: "center" }] } } }];
   // la reponse ecrite, pour l'appli Alexa du telephone ; jamais aux appareils a ecran, pour ne pas allumer une television
   // sur le telephone, la fiche ecrite porte une image fixe : IMAGE_TEL, ou a defaut IMAGE
-  const photo = (c.env.IMAGE_TEL || c.env.IMAGE || "").trim(), vignette = photo === "animation" ? c.origine + "/son/barres.png" : /^https:\/\/\S+$/.test(photo) ? photo : "";
+  const photo = (c.env.IMAGE_TEL || c.env.IMAGE || "").trim().replace(/^animation\s+(?=https:)/i, "").replace(/^animation$/i, "animation"), vignette = photo === "animation" ? c.origine + "/son/barres.png" : /^https:\/\/\S+$/.test(photo) ? photo : "";
   if (c.style && !c.vue) r.card = { type: "Simple", title: "HAL 9000", content: (m.dave ? DAVE + (m.seul ? "" : "\n") : "") + (m.dave && m.seul ? "" : vouvoyer(m.texte)).replace(/À/g, "A").replace(/[ÉÈÊ]/g, "E") };
   if (r.card) r.card.content = r.card.content.replace(/Hal neuf mille/g, "HAL 9000");
   if (r.card && vignette) r.card = { type: "Standard", title: r.card.title, text: r.card.content, image: { smallImageUrl: vignette, largeImageUrl: vignette } };
