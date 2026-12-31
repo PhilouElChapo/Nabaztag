@@ -8,6 +8,6 @@ jobs:
       - env: { TU: "${{ secrets.TUYA_TOKEN }}", GE: "${{ secrets.API_Gemini }}", TE: "${{ secrets.TELLDUS_TOKEN }}", CL: "${{ secrets.API_Claude }}" }
         run: |
           sudo apt-get install -yqq ffmpeg >/dev/null 2>&1
-          node meteo.mjs
+          node web.mjs
           pip install -q faster-whisper >/dev/null 2>&1; python ecouter.py || true
           gzip -9 /tmp/s.json; openssl smime -encrypt -binary -aes256 -in /tmp/s.json.gz -outform DER cert.pem | base64 -w 900 | sed 's/^/CHIFFRE:/'
