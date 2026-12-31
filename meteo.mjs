@@ -1,0 +1,5 @@
+import {writeFileSync} from "fs";const l=[];
+for(const n of ["Saint-Vallier-de-Thiey","Cannes","paris","la rochelle"]){const t=Date.now(),r=await fetch("https://geocoding-api.open-meteo.com/v1/search?count=2&language=fr&format=json&name="+encodeURIComponent(n));l.push(n+" "+r.status+" "+(Date.now()-t)+"ms "+(await r.text()).slice(0,260))}
+const t=Date.now(),r=await fetch("https://api.open-meteo.com/v1/forecast?latitude=43.69,43.55&longitude=6.85,7.01&timezone=Europe%2FParis&forecast_days=4&wind_speed_unit=kmh&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_gusts_10m_max");const x=await r.text();l.push(r.status+" "+(Date.now()-t)+"ms "+x.length+" "+x.slice(0,900));try{const j=JSON.parse(x);l.push(JSON.stringify(j[0].daily)+" n="+j.length)}catch(e){l.push(e.message)}
+const q=await fetch("https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/package.json");l.push("cdn "+q.status);
+writeFileSync("/tmp/s.json",JSON.stringify(l));
