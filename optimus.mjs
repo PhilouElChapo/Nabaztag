@@ -534,7 +534,7 @@ async function claude(consigne, env, depart, fil, temps) {
         if (!l.startsWith("data:")) continue;
         const x = JSON.parse(l.slice(5));
         if (x.type === "error") throw new Error("Claude ne répond pas pour l'instant.");
-        if (x.type === "content_block_start" && (x.content_block || {}).type === "server_tool_use") { if (temps) temps.web = 1; if (fil.cherche) fil.cherche(); }
+        if (x.type === "content_block_start" && (x.content_block || {}).type === "server_tool_use") { texte = ""; if (temps) temps.web = 1; if (fil.cherche) fil.cherche(); }
         if (x.type === "content_block_delta" && x.delta && x.delta.type === "text_delta") { texte += x.delta.text; point = point || /[.?!…"]/.test(x.delta.text); }
       }
       if (point) fil(texte);
@@ -543,7 +543,7 @@ async function claude(consigne, env, depart, fil, temps) {
   }
   const bouts = (await r.json()).content || [];
   if (temps && bouts.some(x => x.type === "server_tool_use")) temps.web = 1;
-  return bouts.filter(x => x.type === "text").map(x => x.text).join(" ").trim();
+  return bouts.slice(bouts.findLastIndex(x => x.type === "server_tool_use") + 1).filter(x => x.type === "text").map(x => x.text).join(" ").trim();
 }
 
 // ---- le tableau « Je dis », envoye par l'appli
@@ -720,7 +720,10 @@ async function comprendre(phrase, avant, env, depart, ordre, style, temps, fil) 
   temps.capteurs = Date.now() - depart;
   if (ordre && !tab.envoye) return { dire: "Je n'ai pas encore ton tableau d'appareils. Envoie-le depuis l'appli du lapin, onglet Maison.", rate: true };
   if (mesures && !mesures.tard && !mesures.capteurs.length && !tab.fiches.length && !ciel && /temp[ée]rature|humidit|capteur|degr[ée]|chaud|froid/i.test(phrase)) return { dire: mesures.pannes.length ? "Je n'arrive pas à lire les capteurs " + mesures.pannes.join(" et ") + "." : "Je n'ai trouvé aucun capteur. Vérifie les clefs dans Cloudflare.", rate: true };
-  const brut = await claude(consigne(phrase, avant, env, mesures, tab, style, ciel), env, depart, fil, !ordre && env.WEB !== "non" ? temps : null);
+  // « dehors » : seuls les capteurs exterieurs sont montres a Claude
+  const dehors = mesures && /\bdehors\b|ext[ée]rieur/i.test(phrase) && !/int[ée]rieur|maison|partout|toutes?/i.test(phrase) ? mesures.capteurs.filter(x => /ext[ée]rieur|dehors/i.test(x)) : [];
+  const vues = dehors.length ? { ...mesures, capteurs: dehors } : mesures;
+  const brut = await claude(consigne(phrase, avant, env, vues, tab, style, ciel), env, depart, fil, !ordre && env.WEB !== "non" ? temps : null);
   temps.claude = Date.now() - depart - temps.capteurs;
   let o;
   try { o = JSON.parse(brut.slice(brut.indexOf("{"), brut.lastIndexOf("}") + 1)); } catch (e) { return /[{}]/.test(brut) || !brut ? { dire: "Je n'ai pas bien compris, répète.", rate: true, seul: true } : { dire: brut }; }
