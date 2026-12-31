@@ -23,12 +23,13 @@ enum class Moment(val texte: String, val consigne: String, val simple: String) {
 
 data class Meteo(val ciel: String, val mini: Int, val maxi: Int, val pluie: Int, val conseil: String)
 
-internal fun http(url: String, entetes: Map<String, String> = emptyMap(), corps: JSONObject? = null): Reponse {
+internal fun http(url: String, entetes: Map<String, String> = emptyMap(), corps: JSONObject? = null, suivre: Boolean = true): Reponse {
     var c: HttpURLConnection? = null
     return try {
         c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 60_000
+        c.instanceFollowRedirects = suivre                 // faux : un jeton ne suit jamais un detour vers une autre adresse
         entetes.forEach { (k, v) -> c.setRequestProperty(k, v) }
         if (corps != null) {
             c.requestMethod = "POST"

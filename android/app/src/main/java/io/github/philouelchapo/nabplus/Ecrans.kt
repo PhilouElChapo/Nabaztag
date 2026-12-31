@@ -859,6 +859,8 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
         }
     }
     if (Extension.ARRIVEES in actives) ReglagesArrivees(p)
+    if (Extension.AUTRE in actives) ReglagesAutre(p)
+    if (Extension.HOME in actives) ReglagesHome(p)
     if (Extension.TELLDUS in actives) JetonMaison(p, Source.TELLDUS, "A créer sur live.telldus.com : Profil, puis API tokens.")
     if (Extension.TUYA in actives) JetonMaison(p, Source.TUYA, "A créer sur tuya.ai, avec le compte de l'appli Tuya ou Smart Life.")
     if (Extension.OPTIMUS in actives) AdresseOptimus(p)

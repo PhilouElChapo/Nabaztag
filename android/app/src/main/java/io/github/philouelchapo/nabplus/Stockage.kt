@@ -92,7 +92,7 @@ object Stockage {
     fun extension(e: Extension): Boolean = p.getBoolean("ext_${e.name}", when (e) {
         Extension.TELLDUS -> p.contains("telldus")
         Extension.TASKER -> p.contains("clef_tasker")
-        Extension.ARRIVEES, Extension.TUYA, Extension.OPTIMUS, Extension.LIBRE -> false
+        Extension.ARRIVEES, Extension.AUTRE, Extension.HOME, Extension.TUYA, Extension.OPTIMUS, Extension.LIBRE -> false
     })
 
     fun activerExtension(e: Extension, v: Boolean) = p.edit().putBoolean("ext_${e.name}", v).apply()
@@ -100,6 +100,15 @@ object Stockage {
     fun jetonMaison(s: Source): String = p.getString(s.name.lowercase(), "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
 
     fun garderJetonMaison(s: Source, v: String) = p.edit().putString(s.name.lowercase(), if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()
+
+    var adresseHome: String
+        get() = p.getString("adresse_home", "").orEmpty().let { if (it.isEmpty()) "" else Coffre.lire(it) }
+        set(v) = p.edit().putString("adresse_home", if (v.isBlank()) "" else Coffre.chiffrer(v.trim())).apply()
+
+    /** Adresses et jetons de l'extension « Autre », chiffres ensemble. */
+    var autres: List<Autre>
+        get() = p.getString("autres", "").orEmpty().let { if (it.isEmpty()) emptyList() else lireAutres(Coffre.lire(it)) }
+        set(v) = p.edit().putString("autres", if (v.isEmpty()) "" else Coffre.chiffrer(ecrireAutres(v))).apply()
 
     /** Adresse complete, code compris : elle vaut un mot de passe. */
     var adresseOptimus: String

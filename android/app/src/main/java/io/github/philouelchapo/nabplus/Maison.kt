@@ -13,6 +13,8 @@ import kotlin.math.roundToInt
 /** Ce qui ne sert pas a tout le monde : eteint au depart, chacun active ce qui le concerne. */
 enum class Extension(val texte: String, val aide: String) {
     ARRIVEES("Arrivées", "Le lapin te salue quand ton téléphone arrive dans un de tes deux lieux"),
+    AUTRE("Autre", "Commander un appareil par son adresse web"),
+    HOME("Home Assistant", "Appareils et capteurs de ton Home Assistant"),
     TELLDUS("Maison Telldus", "Lampes, volets et capteurs d'un compte Telldus Live"),
     TUYA("Maison Tuya", "Prises, radiateurs et capteurs de l'appli Tuya ou Smart Life"),
     OPTIMUS("Optimus pour Alexa", "Partager tes appareils avec ta skill Alexa personnelle"),
@@ -25,7 +27,7 @@ enum class Extension(val texte: String, val aide: String) {
 }
 
 enum class Source(val texte: String, val extension: Extension) {
-    TELLDUS("Telldus", Extension.TELLDUS), TUYA("Tuya", Extension.TUYA)
+    TELLDUS("Telldus", Extension.TELLDUS), TUYA("Tuya", Extension.TUYA), HOME("Home Assistant", Extension.HOME), AUTRE("Autre", Extension.AUTRE)
 }
 
 /** bit : valeur de l'ordre dans l'API de Telldus. */
@@ -49,7 +51,7 @@ data class Fiche(
 ) {
     val cle: String get() = "${source.name}:$id"
     val capteur: Boolean get() = ordres.isEmpty()
-    val volet: Boolean get() = Regex("volet|store|rideau", RegexOption.IGNORE_CASE).containsMatchIn(nom) && Ordre.ALLUMER in ordres
+    val volet: Boolean get() = Regex("volet|store|rideau", RegexOption.IGNORE_CASE).containsMatchIn(nom) && Ordre.ALLUMER in ordres && source != Source.HOME
     val entendue: Boolean get() = enregistree && dire.isNotBlank()
 
     /** « allume séjour » contient deja l'ordre : l'appareil est alors un simple bouton. */
@@ -62,7 +64,7 @@ fun nomMode(m: String, modes: List<String>): String = (if ("comfortable1" in mod
     "hot" to "confort", "eco" to "éco", "cold" to "hors gel", "comfortable1" to "confort -1", "comfortable2" to "confort -2", "auto" to "programme"
 ) else mapOf(
     "hot" to "chaud", "eco" to "éco", "cold" to "froid", "auto" to "automatique", "manual" to "manuel", "wet" to "déshumidification", "wind" to "ventilation"
-))[m] ?: m
+))[m] ?: nomModeHome(m) ?: m
 
 private val SENSIBLE = Regex("portail|garage|porte|serrure|alarme", RegexOption.IGNORE_CASE)
 
@@ -78,7 +80,11 @@ fun proposer(nom: String, capteur: Boolean): String {
     }
 }
 
-private fun nouvelle(f: Fiche) = f.copy(dire = proposer(f.nom, f.capteur), confirmer = !f.capteur && SENSIBLE.containsMatchIn(f.nom))
+private fun nouvelle(f: Fiche) = f.copy(
+    // chez Home Assistant, chaque mesure est un capteur a part : son nom dit deja de quoi il s'agit
+    dire = proposer(f.nom, f.capteur && (f.source != Source.HOME || f.mesures.any { it.nom == "Température" })),
+    confirmer = f.confirmer || (!f.capteur && SENSIBLE.containsMatchIn(f.nom))
+)
 
 /** Garde les choix deja faits quand la liste est relue. */
 fun fusionner(anciennes: List<Fiche>, lues: List<Fiche>): List<Fiche> {
@@ -93,7 +99,7 @@ object Maison {
 
     /** Relit la liste d'un fournisseur ; les fiches des autres ne bougent pas. */
     suspend fun relire(s: Source): Reponse {
-        val (r, lues) = if (s == Source.TELLDUS) Telldus.lister() else Tuya.lister()
+        val (r, lues) = when (s) { Source.TELLDUS -> Telldus.lister(); Source.TUYA -> Tuya.lister(); Source.HOME -> HomeAssistant.lister(); Source.AUTRE -> Autres.lister() }
         if (r.ok) Stockage.fiches = (Stockage.fiches.filter { it.source != s } + fusionner(Stockage.fiches.filter { it.source == s }, lues))
             .sortedWith(compareBy({ it.source }, { it.nom.lowercase() }))
         return r
@@ -109,7 +115,12 @@ object Maison {
         }
         Terrier.etape.value = quoi
         val r = try {
-            if (f.source == Source.TELLDUS) Telldus.commander(f, o, valeur) else Tuya.commander(f, o, valeur, mode)
+            when (f.source) {
+                Source.TELLDUS -> Telldus.commander(f, o, valeur)
+                Source.TUYA -> Tuya.commander(f, o, valeur, mode)
+                Source.HOME -> HomeAssistant.commander(f, o, valeur, mode)
+                Source.AUTRE -> Autres.commander(f, o)
+            }
         } finally {
             Terrier.etape.value = null
         }
@@ -124,8 +135,11 @@ object Optimus {
 
     fun adresseValable(a: String) = Regex("https://[^/\\s]+/[A-Za-z0-9]{16,}/?").matches(a.trim())
 
+    /** Optimus tourne sur Internet et ne connait que ces deux services ; les autres restent propres au lapin. */
+    fun partage(f: Fiche) = (f.source == Source.TELLDUS || f.source == Source.TUYA) && f.source.extension.active && f.entendue
+
     /** Ce qui partirait maintenant : seulement les fiches enregistrees. */
-    fun contenu(): String = ecrireFiches(Stockage.fiches.filter { it.source.extension.active && it.entendue })
+    fun contenu(): String = ecrireFiches(Stockage.fiches.filter { partage(it) })
 
     val aJour: Boolean get() = Stockage.optimusEnvoye == contenu().hashCode().toString()
 
@@ -396,6 +410,7 @@ object Capteurs {
         val lues = mutableMapOf<String, Map<String, String>>()
         var erreur: String? = null
         if (fiches.any { it.source == Source.TELLDUS }) Telldus.mesures()?.let { lues += it } ?: run { erreur = "Capteurs Telldus illisibles pour l'instant" }
+        fiches.filter { it.source == Source.HOME }.let { l -> if (l.isNotEmpty()) HomeAssistant.mesures(l)?.let { lues += it } ?: run { erreur = "Capteurs Home Assistant illisibles pour l'instant" } }
         for (f in fiches.filter { it.source == Source.TUYA }) Tuya.mesures(f)?.let { lues[f.cle] = it } ?: run { erreur = "Certains capteurs Tuya sont illisibles pour l'instant" }
         valeurs.value = valeurs.value - fiches.map { it.cle }.toSet() + lues
         if (lues.isNotEmpty()) quand = System.currentTimeMillis()

@@ -87,7 +87,7 @@ fun EcranMaison(p: Pilote) = Page {
                 }
             }) { Text("Relire la liste") }
         }
-        if (fiches.isEmpty()) Text("Rien pour l'instant : saisis ton jeton dans l'onglet Lapin, puis touche « Relire la liste ».")
+        if (fiches.isEmpty()) Text("Rien pour l'instant : règle ton extension dans l'onglet Lapin, puis touche « Relire la liste ».")
         else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Tri.entries.forEach { t ->
@@ -218,9 +218,9 @@ private fun erreurIllisibles(s: Source = Source.TUYA): String? =
 private fun EnvoiOptimus(p: Pilote, fiches: List<Fiche>) = Carte("Optimus pour Alexa") {
     var envois by remember { mutableStateOf(0) }
     val pret = Stockage.adresseOptimus.isNotEmpty()
-    val n = fiches.count { it.source.extension.active && it.entendue }
+    val n = fiches.count { Optimus.partage(it) }
     val aJour = remember(envois, fiches) { Optimus.aJour }
-    Text("Envoie ton tableau à Optimus, pour dire les mêmes noms à Alexa. Seules les fiches enregistrées partent, jamais tes jetons.", style = MaterialTheme.typography.bodyMedium)
+    Text("Envoie ton tableau à Optimus, pour dire les mêmes noms à Alexa. Seules les fiches enregistrées partent, jamais tes jetons." + if (Extension.HOME.active || Extension.AUTRE.active) " Home Assistant et Autre restent propres au lapin." else "", style = MaterialTheme.typography.bodyMedium)
     Text(
         if (!pret) "Saisis d'abord son adresse dans l'onglet Lapin." else if (n == 0) "Aucune fiche enregistrée pour l'instant." else if (aJour) "Optimus a déjà ce tableau." else "Tableau modifié ou pas encore envoyé.",
         fontWeight = FontWeight.Bold

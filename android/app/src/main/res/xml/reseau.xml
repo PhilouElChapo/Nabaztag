@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- http simple : accepte pour les adresses que l'utilisateur saisit lui-meme (Home Assistant, Autre), jamais pour les services de l'appli -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">cyberloutre.fr</domain>
+        <domain includeSubdomains="true">anthropic.com</domain>
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">telldus.com</domain>
+        <domain includeSubdomains="true">tuyaeu.com</domain>
+        <domain includeSubdomains="true">tuyaus.com</domain>
+        <domain includeSubdomains="true">tuyacn.com</domain>
+        <domain includeSubdomains="true">tuyain.com</domain>
+        <domain includeSubdomains="true">open-meteo.com</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+    </domain-config>
+</network-security-config>

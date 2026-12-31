@@ -95,6 +95,47 @@ class TestsLecture {
         assertEquals("Clef Tuya refusée ou expirée", erreurTuya("""{"success":false,"code":1010,"msg":"token invalid"}"""))
     }
 
+    @Test fun fichesHome() {
+        fun e(id: String, a: String) = """{"entity_id":"$id","state":"off","attributes":{$a}}"""
+        val l = fusionner(emptyList(), lireHome("[" + listOf(
+            e("light.salon", """"friendly_name":"Lampe salon","supported_color_modes":["brightness"]"""), e("light.cave", """"supported_color_modes":["onoff"]"""),
+            e("cover.volet", """"friendly_name":"Volet chambre","supported_features":11"""), e("lock.entree", """"friendly_name":"Entrée""""), e("scene.soir", """"friendly_name":"Volets du soir""""),
+            e("climate.bureau", """"friendly_name":"Bureau","hvac_modes":["off","heat"],"preset_modes":["none","eco","frost_protection"],"min_temp":7.5,"max_temp":28,"supported_features":17"""),
+            e("sensor.t", """"friendly_name":"Cuisine","device_class":"temperature","unit_of_measurement":"°C""""), e("sensor.h", """"friendly_name":"Cuisine humidité","device_class":"humidity","unit_of_measurement":"%""""),
+            e("binary_sensor.f", """"friendly_name":"Fenêtre","device_class":"window""""), e("alarm_control_panel.a", ""), e("sun.sun", ""), e("sensor.version", ""), e("cover.fixe", """"supported_features":0""")
+        ).joinToString() + "]")).associateBy { it.id }
+        assertEquals(setOf("light.salon", "light.cave", "cover.volet", "lock.entree", "scene.soir", "climate.bureau", "sensor.t", "sensor.h", "binary_sensor.f"), l.keys)
+        assertTrue(Ordre.VARIER in l["light.salon"]!!.ordres && Ordre.VARIER !in l["light.cave"]!!.ordres && l["light.cave"]!!.nom == "cave")
+        assertEquals(listOf(Ordre.MONTER, Ordre.DESCENDRE, Ordre.ARRETER), l["cover.volet"]!!.ordres)
+        assertTrue("une serrure demande toujours confirmation", l["lock.entree"]!!.confirmer)
+        assertFalse("une scène n'est pas un volet", l["scene.soir"]!!.volet)
+        assertEquals(listOf("température cuisine", "cuisine humidité", "fenêtre"), listOf("sensor.t", "sensor.h", "binary_sensor.f").map { l[it]!!.dire })
+        val b = l["climate.bureau"]!!
+        assertEquals(listOf("chauffage", "éco", "hors gel"), b.modes.map { nomMode(it, b.modes) })
+        fun s(id: String, o: Ordre, v: Int = -1, m: String = "") = serviceHome(l[id]!!, o, v, m)?.let { it.first + " " + it.second.keys().asSequence().filter { k -> k != "entity_id" }.joinToString { k -> k + "=" + it.second.get(k) } }?.trim()
+        assertEquals("climate/set_preset_mode preset_mode=frost_protection", s("climate.bureau", Ordre.MODE, m = "preset:frost_protection"))
+        assertEquals("climate/set_temperature temperature=20", s("climate.bureau", Ordre.TEMPERATURE, 20))
+        assertNull(s("climate.bureau", Ordre.TEMPERATURE, 40)); assertNull(s("climate.bureau", Ordre.MODE, m = "inconnu")); assertNull(s("scene.soir", Ordre.ETEINDRE))
+        assertEquals("light/turn_on brightness_pct=30", s("light.salon", Ordre.VARIER, 30))
+        assertEquals("lock/unlock", s("lock.entree", Ordre.MONTER)); assertEquals("cover/close_cover", s("cover.volet", Ordre.DESCENDRE))
+        val c = Catalogue(emptyList(), emptyList(), listOf(b))
+        assertEquals(1, lirePlan("""{"dire":"ok","actions":[{"type":"appareil","cible":"1","ordre":"temp","valeur":20}]}""", c).actions.size)
+        assertEquals(mapOf("Ouverture" to "ouvert"), mesureHome(l["binary_sensor.f"]!!, org.json.JSONObject("""{"state":"on"}""")))
+        assertEquals(mapOf("Etat" to "hors ligne"), mesureHome(l["sensor.t"]!!, org.json.JSONObject("""{"state":"unavailable"}""")))
+        assertEquals(l.values.toList(), lireFiches(ecrireFiches(l.values.toList())))
+        assertTrue(lireHome("<html>").isEmpty())
+    }
+
+    @Test fun adressesWeb() {
+        for (a in listOf("http://192.168.1.10:8123", "https://maison.exemple.fr", "http://homeassistant.local:8123/api/")) assertTrue(a, adresseWeb(a))
+        for (a in listOf("", "maison.fr", "ftp://a.fr", "http://", "https://a b.fr", "javascript:x", "https://moi:mdp@a.fr")) assertFalse(a, adresseWeb(a))
+        assertEquals("http://homeassistant.local:8123", racineHome(" http://homeassistant.local:8123/api/ "))
+        assertNull(avertirAdresse("https://a.fr"))
+        assertTrue("locale" in avertirAdresse("http://192.168.0.5")!! && "locale" in avertirAdresse("http://172.20.0.2:1")!! && "en clair" in avertirAdresse("http://172.40.0.2")!! && "en clair" in avertirAdresse("http://maison.exemple.fr:8123")!!)
+        val l = listOf(Autre("1", "Fontaine", "http://a.fr/on", "", "x", true))
+        assertEquals(l, lireAutres(ecrireAutres(l)))
+    }
+
     @Test fun propositions() {
         assertEquals("allume séjour", proposer("Séjour ON", false))
         assertEquals("éteins meuble", proposer("Meuble OFF", false))

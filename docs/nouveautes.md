@@ -1,5 +1,11 @@
 # Nouveautés de Nabaztag+
 
+## 0.3.1
+
+- Nouvelle extension « Home Assistant », éteinte au départ : une adresse et un jeton. Lampes, prises, volets, serrures, scènes, chauffages et capteurs arrivent dans l'onglet Maison.
+- Nouvelle extension « Autre », éteinte au départ : commande n'importe quel appareil par son adresse web, avec un jeton facultatif.
+- Une adresse en http simple est acceptée pour ces deux extensions, avec un avertissement. Comme pour le reste, rien ne bouge sans ton oui.
+
 ## 0.3.0
 
 - Notifications : trois catégories, chacune avec son propre son. Dans Lapin > Notifications, « Choisir le son » ouvre la bonne page d'Android et « Tester » montre le résultat.
