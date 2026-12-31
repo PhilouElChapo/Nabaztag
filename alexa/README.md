@@ -16,6 +16,7 @@ Une skill Alexa personnelle, hébergée gratuitement sur un Worker Cloudflare : 
 | `VOIX` | texte, facultatif | `Mathieu`, `Celine` ou `Lea` à la place de la voix d'Alexa, ou `HAL` |
 | `GEMINI` | secret, pour `HAL` | clef Gemini |
 | `VOIX_GEMINI` | texte, pour `HAL` | numéro `voice_…` d'une voix créée avec la même clef, ou le nom d'une voix de Gemini (`Charon` sans réglage) |
+| `IMAGE` | texte, facultatif | adresse https d'une image PNG ou JPG, montrée à l'ouverture sur un appareil à écran |
 | `PRENOM` | texte, facultatif | dit dans la phrase d'accueil de `HAL` |
 | `TABLEAU` | liaison KV | reçoit le tableau de l'appli |
 
