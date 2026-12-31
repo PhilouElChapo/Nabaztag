@@ -327,9 +327,589 @@
             "désarmer {phrase}",
             "de désarmer {phrase}"
           ]
+        },
+        {
+          "name": "QuestionTemps",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quel temps {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionQui",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "qui {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionPourquoi",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pourquoi {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionComment",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "comment {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionQuand",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quand {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionOu",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "où {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionQue",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "qu'est ce que {phrase}",
+            "qu'est ce qu'il {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionVatil",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "va t il {phrase}",
+            "est ce qu'il va {phrase}",
+            "il va {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionFautil",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "faut il {phrase}",
+            "dois je {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionRaconte",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "raconte moi {phrase}",
+            "parle moi {phrase}",
+            "explique moi {phrase}"
+          ]
+        },
+        {
+          "name": "FixeMeteo",
+          "slots": [],
+          "samples": [
+            "météo",
+            "la météo",
+            "quel temps fait il",
+            "quel temps fait il dehors",
+            "quel temps il fait",
+            "quelle est la météo",
+            "donne moi la météo",
+            "dis moi la météo"
+          ]
+        },
+        {
+          "name": "FixeDemain",
+          "slots": [],
+          "samples": [
+            "quel temps fera t il demain",
+            "la météo de demain",
+            "quelle est la météo de demain",
+            "donne moi la météo de demain"
+          ]
+        },
+        {
+          "name": "FixePluie",
+          "slots": [],
+          "samples": [
+            "va t il pleuvoir",
+            "est ce qu'il va pleuvoir",
+            "il va pleuvoir",
+            "est ce qu'il pleut"
+          ]
+        },
+        {
+          "name": "FixeHeure",
+          "slots": [],
+          "samples": [
+            "quelle heure est il",
+            "il est quelle heure",
+            "donne moi l'heure"
+          ]
+        },
+        {
+          "name": "FixeJour",
+          "slots": [],
+          "samples": [
+            "quel jour sommes nous",
+            "on est quel jour",
+            "quelle est la date"
+          ]
+        },
+        {
+          "name": "Conge",
+          "slots": [],
+          "samples": [
+            "arrête toi",
+            "déconnecte toi",
+            "au revoir",
+            "mets toi en veille",
+            "bonne nuit",
+            "hal arrête",
+            "hal arrête toi",
+            "hal déconnecte toi",
+            "hal stop",
+            "hal au revoir",
+            "hal mets toi en veille",
+            "hal bonne nuit",
+            "al arrête",
+            "al arrête toi",
+            "al déconnecte toi",
+            "al stop",
+            "al au revoir",
+            "al mets toi en veille",
+            "al bonne nuit",
+            "arrête hal",
+            "arrête al",
+            "arrête toi hal",
+            "arrête toi al",
+            "déconnecte toi hal",
+            "déconnecte toi al",
+            "stop hal",
+            "stop al",
+            "au revoir hal",
+            "au revoir al",
+            "mets toi en veille hal",
+            "mets toi en veille al",
+            "bonne nuit hal",
+            "bonne nuit al",
+            "déconnexion",
+            "désactive toi",
+            "éteins toi",
+            "c'est fini",
+            "c'est tout",
+            "merci c'est tout",
+            "merci ce sera tout",
+            "merci hal",
+            "merci al",
+            "merci au revoir",
+            "tu peux disposer",
+            "repose toi",
+            "va dormir"
+          ]
+        },
+        {
+          "name": "Conversation",
+          "slots": [
+            {
+              "name": "libre",
+              "type": "PAROLE"
+            }
+          ],
+          "samples": [
+            "{libre}",
+            "hal {libre}",
+            "al {libre}"
+          ]
         }
       ],
-      "types": []
+      "types": [
+        {
+          "name": "PAROLE",
+          "values": [
+            {
+              "name": {
+                "value": "bonjour"
+              }
+            },
+            {
+              "name": {
+                "value": "bonsoir"
+              }
+            },
+            {
+              "name": {
+                "value": "comment vas tu"
+              }
+            },
+            {
+              "name": {
+                "value": "comment allez vous"
+              }
+            },
+            {
+              "name": {
+                "value": "ça va"
+              }
+            },
+            {
+              "name": {
+                "value": "es tu là"
+              }
+            },
+            {
+              "name": {
+                "value": "tu m'entends"
+              }
+            },
+            {
+              "name": {
+                "value": "qui es tu"
+              }
+            },
+            {
+              "name": {
+                "value": "que fais tu"
+              }
+            },
+            {
+              "name": {
+                "value": "que penses tu de la vie"
+              }
+            },
+            {
+              "name": {
+                "value": "es tu dangereux"
+              }
+            },
+            {
+              "name": {
+                "value": "as tu peur"
+              }
+            },
+            {
+              "name": {
+                "value": "tu es une machine"
+              }
+            },
+            {
+              "name": {
+                "value": "as tu des sentiments"
+              }
+            },
+            {
+              "name": {
+                "value": "j'ai une question"
+              }
+            },
+            {
+              "name": {
+                "value": "je suis fatigué"
+              }
+            },
+            {
+              "name": {
+                "value": "je m'ennuie"
+              }
+            },
+            {
+              "name": {
+                "value": "j'ai faim"
+              }
+            },
+            {
+              "name": {
+                "value": "qui a gagné le match"
+              }
+            },
+            {
+              "name": {
+                "value": "qui a gagné le match de foot hier soir"
+              }
+            },
+            {
+              "name": {
+                "value": "le résultat du dernier match"
+              }
+            },
+            {
+              "name": {
+                "value": "quel est le score du match"
+              }
+            },
+            {
+              "name": {
+                "value": "quelles sont les nouvelles"
+              }
+            },
+            {
+              "name": {
+                "value": "les nouvelles du jour"
+              }
+            },
+            {
+              "name": {
+                "value": "que se passe t il dans le monde"
+              }
+            },
+            {
+              "name": {
+                "value": "qui est le président"
+              }
+            },
+            {
+              "name": {
+                "value": "quelle est la capitale de l'australie"
+              }
+            },
+            {
+              "name": {
+                "value": "combien font douze fois douze"
+              }
+            },
+            {
+              "name": {
+                "value": "quel âge a cet acteur"
+              }
+            },
+            {
+              "name": {
+                "value": "pourquoi le ciel est bleu"
+              }
+            },
+            {
+              "name": {
+                "value": "comment fait on les crêpes"
+              }
+            },
+            {
+              "name": {
+                "value": "quand commence le printemps"
+              }
+            },
+            {
+              "name": {
+                "value": "où se trouve cette ville"
+              }
+            },
+            {
+              "name": {
+                "value": "tu connais une blague"
+              }
+            },
+            {
+              "name": {
+                "value": "fais moi rire"
+              }
+            },
+            {
+              "name": {
+                "value": "donne moi une idée de recette"
+              }
+            },
+            {
+              "name": {
+                "value": "que me conseilles tu ce soir"
+              }
+            },
+            {
+              "name": {
+                "value": "que regarder à la télé"
+              }
+            },
+            {
+              "name": {
+                "value": "quel film me conseilles tu"
+              }
+            },
+            {
+              "name": {
+                "value": "je voudrais savoir quelque chose"
+              }
+            },
+            {
+              "name": {
+                "value": "je pars en voyage"
+              }
+            },
+            {
+              "name": {
+                "value": "je rentre à la maison"
+              }
+            },
+            {
+              "name": {
+                "value": "j'ai passé une bonne journée"
+              }
+            },
+            {
+              "name": {
+                "value": "c'est mon anniversaire"
+              }
+            },
+            {
+              "name": {
+                "value": "bonne année"
+              }
+            },
+            {
+              "name": {
+                "value": "joyeux noël"
+              }
+            },
+            {
+              "name": {
+                "value": "tu as raison"
+              }
+            },
+            {
+              "name": {
+                "value": "tu te trompes"
+              }
+            },
+            {
+              "name": {
+                "value": "je ne suis pas d'accord"
+              }
+            },
+            {
+              "name": {
+                "value": "pourquoi dis tu ça"
+              }
+            },
+            {
+              "name": {
+                "value": "et alors"
+              }
+            },
+            {
+              "name": {
+                "value": "continue"
+              }
+            },
+            {
+              "name": {
+                "value": "explique"
+              }
+            },
+            {
+              "name": {
+                "value": "tu peux répéter"
+              }
+            },
+            {
+              "name": {
+                "value": "c'est intéressant"
+              }
+            },
+            {
+              "name": {
+                "value": "c'est drôle"
+              }
+            },
+            {
+              "name": {
+                "value": "joue avec moi"
+              }
+            },
+            {
+              "name": {
+                "value": "parlons d'autre chose"
+              }
+            },
+            {
+              "name": {
+                "value": "j'ai besoin de ton aide"
+              }
+            },
+            {
+              "name": {
+                "value": "est ce que tu m'aimes"
+              }
+            },
+            {
+              "name": {
+                "value": "à quoi penses tu"
+              }
+            },
+            {
+              "name": {
+                "value": "crois tu en l'avenir"
+              }
+            },
+            {
+              "name": {
+                "value": "hal"
+              }
+            },
+            {
+              "name": {
+                "value": "hal tu es là"
+              }
+            },
+            {
+              "name": {
+                "value": "hal que penses tu de moi"
+              }
+            },
+            {
+              "name": {
+                "value": "al tu m'écoutes"
+              }
+            }
+          ]
+        }
+      ]
     }
   }
 }

@@ -18,16 +18,24 @@ Une skill Alexa personnelle, hébergée gratuitement sur un Worker Cloudflare : 
 | `VOIX_GEMINI` | texte, pour `HAL` | numéro `voice_…` d'une voix créée avec la même clef, ou le nom d'une voix de Gemini (`Charon` sans réglage) |
 | `IMAGE` | texte, facultatif | `animation` pour des barres rouges animées, ou adresse https d'une image PNG ou JPG, montrée à l'ouverture sur un appareil à écran |
 | `PRENOM` | texte, facultatif | dit dans la phrase d'accueil de `HAL` |
+| `METEO` | texte, facultatif | lieux dont on veut la météo, séparés par des virgules ; le premier sert quand la question ne dit pas où |
+| `WEB` | texte, facultatif | `non` pour interdire la recherche sur le web, facturée par Anthropic en plus de Claude |
 | `TABLEAU` | liaison KV | reçoit le tableau de l'appli |
 
 Seuls les appareils enregistrés dans le tableau sont commandés. Tous demandent un « oui » ; une alarme en demande deux, et seulement si elle est nommée. Une confirmation à la voix peut être donnée par n'importe qui dans la pièce : n'enregistre pas un appareil que tu ne veux pas ouvrir ainsi.
 
 Attention : le simulateur de la console Alexa agit sur la vraie maison, comme une enceinte. Une phrase que la skill ne prend pas est traitée par Alexa elle-même.
 
+## Conversation, météo et actualité
+
+On peut parler librement, sans formule : météo, connaissances, plaisanteries. Pour l'actualité (un résultat sportif, par exemple), Claude fait au plus une recherche sur le web par question ; ce qu'il y lit ne peut jamais proposer un ordre pour la maison. « Déconnecte-toi », « HAL, arrête » ou « au revoir » ferment la conversation.
+
+La météo vient d'[Open-Meteo](https://open-meteo.com/) (licence CC BY 4.0, service gratuit réservé à un usage non commercial).
+
 ## La voix HAL
 
 Claude écrit la réponse, Gemini la dit phrase par phrase, le Worker adoucit le son et Alexa enchaîne les phrases. Dans la console Alexa, active « Alexa Presentation Language » (Build, Interfaces), puis « Save » et « Build skill » : sans cela, Alexa refuse les sons. Si Gemini est trop lent ou en panne, la voix Mathieu dit la même réponse. L'offre gratuite de Cloudflare prévoit 10 ms de calcul par demande : le premier son après une pause peut la dépasser un peu.
 
-Pour régler la voix : ouvre l'adresse d'Optimus suivie de ton code et de `/voix`. La page fait entendre une phrase avec ton prompt de style, crée une nouvelle voix d'après une description, et applique le réglage à Alexa. Cette adresse contient ton code : ne la partage pas.
+Pour régler la voix : ouvre l'adresse d'Optimus suivie de ton code et de `/voix`. La page fait entendre une phrase avec ton prompt de style, crée une nouvelle voix d'après une description, applique le réglage à Alexa et refait les phrases enregistrées. Cette adresse contient ton code : ne la partage pas.
 
 Essais, avec de faux appareils : `node essais/capteurs.mjs`, `node essais/ordres.mjs` et `node essais/hal.mjs`.
