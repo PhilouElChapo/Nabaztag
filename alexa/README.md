@@ -33,6 +33,10 @@ On peut parler librement, sans formule : météo, connaissances, plaisanteries. 
 
 La météo vient d'[Open-Meteo](https://open-meteo.com/) (licence CC BY 4.0, service gratuit réservé à un usage non commercial).
 
+## Etat des appareils
+
+« L'état du radiateur du salon », « quels radiateurs sont allumés » : l'état est relu chez Tuya au moment de la question. Chez Telldus, les appareils ne répondent pas : Optimus donne le dernier ordre envoyé, et le dit.
+
 ## La voix HAL
 
 Claude écrit la réponse, Gemini la dit phrase par phrase, le Worker adoucit le son et Alexa enchaîne les phrases. Dans la console Alexa, active « Alexa Presentation Language » (Build, Interfaces), puis « Save » et « Build skill » : sans cela, Alexa refuse les sons. Si Gemini est trop lent ou en panne, la voix Mathieu dit la même réponse. L'offre gratuite de Cloudflare prévoit 10 ms de calcul par demande : le premier son après une pause peut la dépasser un peu.
