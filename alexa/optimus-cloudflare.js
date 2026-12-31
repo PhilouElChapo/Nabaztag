@@ -370,6 +370,7 @@ async function rendre(m, c) {
   // sur le telephone, la fiche ecrite porte une image fixe : IMAGE_TEL, ou a defaut IMAGE
   const photo = (c.env.IMAGE_TEL || c.env.IMAGE || "").trim(), vignette = photo === "animation" ? c.origine + "/son/barres.png" : /^https:\/\/\S+$/.test(photo) ? photo : "";
   if (c.style && !c.vue) r.card = { type: "Simple", title: "HAL 9000", content: (m.dave ? DAVE + (m.seul ? "" : "\n") : "") + (m.dave && m.seul ? "" : vouvoyer(m.texte)).replace(/À/g, "A").replace(/[ÉÈÊ]/g, "E") };
+  if (r.card) r.card.content = r.card.content.replace(/Hal neuf mille/g, "HAL 9000");
   if (r.card && vignette) r.card = { type: "Standard", title: r.card.title, text: r.card.content, image: { smallImageUrl: vignette, largeImageUrl: vignette } };
   const duree = () => " (" + Object.entries({ ...c.temps, total: Date.now() - c.depart }).map(([k, v]) => k + " " + (v / 1000).toFixed(1).replace(".", ",") + " s").join(", ") + ")";
   if (c.hal) try {
