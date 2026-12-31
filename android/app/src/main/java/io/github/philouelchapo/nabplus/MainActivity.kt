@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Stockage.ouvrir(this)
+        Avis.creer(this)                                   // les categories existent des la premiere ouverture : leur son se regle dans Android
+        Veille.regler(this)
         setContent {
             var apparence by remember { mutableStateOf(Stockage.apparence) }
             val sombre = when (apparence) {

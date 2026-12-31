@@ -1,5 +1,12 @@
 # Nouveautés de Nabaztag+
 
+## 0.3.0
+
+- Notifications : trois catégories, chacune avec son propre son. Dans Lapin > Notifications, « Choisir le son » ouvre la bonne page d'Android et « Tester » montre le résultat.
+- Dis au lapin « envoyer message », puis ton texte : il arrive en notification sur le téléphone relié au lapin.
+- Tu es prévenu quand le lapin perd sa connexion, puis quand il la retrouve.
+- Nouvelle extension « Arrivées », éteinte au départ : deux lieux au choix. Quand ton téléphone y arrive, le lapin fait dix éclats de lumière, dit ta phrase et joue un de ses sons d'origine.
+
 ## 0.2.3
 
 - Tuya : la liste des appareils est complète du premier coup. Si l'un d'eux reste illisible, l'appli te dit lequel et garde son réglage.

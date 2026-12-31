@@ -12,6 +12,7 @@ import kotlin.math.roundToInt
 
 /** Ce qui ne sert pas a tout le monde : eteint au depart, chacun active ce qui le concerne. */
 enum class Extension(val texte: String, val aide: String) {
+    ARRIVEES("Arrivées", "Le lapin te salue quand ton téléphone arrive dans un de tes deux lieux"),
     TELLDUS("Maison Telldus", "Lampes, volets et capteurs d'un compte Telldus Live"),
     TUYA("Maison Tuya", "Prises, radiateurs et capteurs de l'appli Tuya ou Smart Life"),
     OPTIMUS("Optimus pour Alexa", "Partager tes appareils avec ta skill Alexa personnelle"),

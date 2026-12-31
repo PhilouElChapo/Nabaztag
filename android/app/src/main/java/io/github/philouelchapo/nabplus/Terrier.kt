@@ -132,6 +132,10 @@ object Terrier {
 
     suspend fun stations(): List<Station> = appel("GET", "/radios").let { if (it.ok) lireStations(it.corps) else emptyList() }
 
+    suspend fun jingles(): List<String> = appel("GET", "/jingles").let { if (it.ok) lireJingles(it.corps) else emptyList() }
+
+    suspend fun jingle(cle: String) = commande("Musique : ${nomJingle(cle)}", "/jingle", JSONObject().put("name", cle))
+
     /** Une oreille declaree en panne garde la position connue du Terrier : aucun ordre ne la fait tourner. */
     suspend fun oreilles(gauche: Int, droite: Int): Reponse {
         var g = gauche
@@ -328,6 +332,13 @@ fun lireStations(s: String): List<Station> = objets(s, "radios").mapNotNull { o 
 }.let(::classer)
 
 /** Le Terrier rend {choreographies: […], steps: {nom: […]}} ; les noms seuls ou en objets sont acceptes. */
+/** Liste de noms ; les caracteres inattendus sont ecartes. */
+fun lireJingles(s: String): List<String> = try {
+    JSONArray(s).let { a -> (0 until a.length()).map { a.optString(it) } }.filter { Regex("[A-Za-z0-9_]{1,40}").matches(it) }
+} catch (e: Exception) {
+    emptyList()
+}
+
 fun lireDanses(s: String): List<Danse> {
     val o = try { JSONObject(s) } catch (e: Exception) { return emptyList() }
     val pas = o.optJSONObject("steps")

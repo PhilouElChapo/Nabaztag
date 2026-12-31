@@ -152,7 +152,7 @@ class TestsTronques {
         attendre()
         verifier(nom)
         // quelques ecrans gardes en image : un essai vert ne dit pas si c'est beau
-        val image = listOf("Maison", "Fiche d'un radiateur", "Fiche d'un volet", "Confirmation").indexOfFirst { nom.startsWith("$it (") }
+        val image = listOf("Maison", "Fiche d'un radiateur", "Fiche d'un volet", "Confirmation", "Notifications", "Arrivées", "Musique").indexOfFirst { nom.startsWith("$it (") }
         val cadre = if ("paysage" in nom) "p" else "t"
         val teinte = if ("sombre" in nom) "s" else "c"
         if (image >= 0) shell("screencap -p /sdcard/nab_$image$cadre$teinte.png")
@@ -187,6 +187,7 @@ class TestsTronques {
         val capteur = Fiche(Source.TUYA, "3", "Maison de campagne extérieur", mesures = listOf(Mesurable("temp_current", "Température", 1, " °C"), Mesurable("humidity_value", "Humidité", 0, " %")), dire = "température extérieur")
         Stockage.fiches = listOf(radiateur, volet, capteur, Fiche(Source.TELLDUS, "4", "Z Alarme désactivée condition", listOf(Ordre.ALLUMER)))
         Capteurs.valeurs.value = mapOf(capteur.cle to mapOf("Température" to "10,7 °C", "Humidité" to "63 %", "Pile" to "bonne"))
+        Stockage.endroits = ENDROITS.map { it.copy(position = Stockage.chiffrerPosition(48.85, 2.35), precision = 12, actif = true, jingle = "interf_nomessavant") }
         Stockage.adresseOptimus = "https://service.exemple.dev/abcdefghijklmnop1234"
         Stockage.toutesRadios = stations          // la liste est mesuree dans sa page, comme dans l'appli
         val rien: (Apparence) -> Unit = {}
@@ -203,6 +204,9 @@ class TestsTronques {
             "Fiche d'un volet" to { Avec(null) { FicheOuverte(it, volet, listOf(volet), {}) {} } },
             "Confirmation" to { FenetreConfirmation((1..12).joinToString("\n") { "Radiateur chambre $it : hors gel" }) {} },
             "Choix d'un geste" to { ChoixGeste("Deux appuis longs", Geste("webhook"), stations.take(3), {}) {} },
+            "Notifications" to { Avec(null) { p -> Page { ReglagesAvis(p) } } },
+            "Arrivées" to { Avec(null) { p -> Page { ReglagesArrivees(p) } } },
+            "Musique" to { ChoixMusique(listOf("Chimes1", "Glock4", "Vibra7", "1noteA4", "3notesE5A5C6", "interf_nomessavant", "end_interactive"), "Glock4", false, {}, {}) {} },
             "Corps" to { Avec(null) { EcranCorps(it) } },
             "Lapin" to { Avec(null, true) { EcranLapin(it, Apparence.AUTO, rien) } },
             "Barre d'info" to { Avec(null) { p -> p.progres = .42f; BarreInfo(p) } },

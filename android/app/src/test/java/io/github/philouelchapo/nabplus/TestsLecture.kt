@@ -21,6 +21,31 @@ class TestsLecture {
         assertNull(choisir(j, "0.1.10", "NabaztagPlus.apk"))
     }
 
+    @Test fun messages() {
+        for ((s, m) in listOf(
+            "envoyer message je rentre tard" to "Je rentre tard", "Envoie un message : je rentre tard." to "Je rentre tard.", "envoyez message je suis là" to "Je suis là",
+            "Peux-tu envoyer un message sur mon téléphone pour dire que le colis est arrivé" to "Le colis est arrivé", "envoyer un message" to "", "Envoie message." to "",
+            "envoyé message pense au pain" to "Pense au pain", "Est-ce que tu peux envoyer un petit message, à tout de suite" to "A tout de suite".replace("A ", "\u00c0 ")
+        )) assertEquals(s, m, lireMessage(s))
+        for (s in listOf("Mets la radio", "As-tu reçu un message ?", "Raconte-moi une histoire de messager", "Lis mes messages", "Envoie la musique")) assertNull(s, lireMessage(s))
+        assertTrue(annuleMessage("Annule.")); assertFalse(annuleMessage("Rien ne presse"))
+    }
+
+    @Test fun surveillance() {
+        var s = Suivi()
+        val vus = listOf(true, false, null, true, false, false, false, null, true, true).map { x -> suivre(s, x).let { s = it.first; it.second } }
+        assertEquals(listOf(null, null, null, null, null, Nouvelle.ABSENT, null, null, Nouvelle.REVENU, null), vus)
+    }
+
+    @Test fun lieuxEtMusiques() {
+        val l = listOf(ENDROITS[0].copy(nom = "Bureau", rayon = 500, actif = true, position = "xyz", jingle = "Chimes3"), ENDROITS[1])
+        assertEquals(l, lireEndroits(ecrireEndroits(l)))
+        assertEquals(ENDROITS, lireEndroits("abîmé"))
+        assertEquals(listOf("Carillon 3", "Glockenspiel 7", "1 note (Bb4)", "3 notes (E5 A5 C6)", "Signal end record"), listOf("Chimes3", "Glock7", "1noteBb4", "3notesE5A5C6", "end_record").map { nomJingle(it) })
+        assertEquals(listOf("Chimes1", "ack"), lireJingles("""["Chimes1","ack","<b>"]"""))
+        assertTrue(lireJingles("{}").isEmpty())
+    }
+
     @Test fun phrases() {
         assertEquals(listOf("Bonjour !", "Il fait beau."), decouper(" Bonjour !  Il fait beau. "))
         assertTrue(decouper((1..60).joinToString(" ")).all { it.split(" ").size <= 25 })

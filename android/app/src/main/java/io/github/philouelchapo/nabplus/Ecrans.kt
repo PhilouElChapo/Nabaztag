@@ -426,7 +426,7 @@ private fun hex(v: Long) = "#%06x".format(v and 0xFFFFFF)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Palette(choix: Long, couleurs: List<Pair<String, Long>> = COULEURS, choisir: (Long) -> Unit) =
+internal fun Palette(choix: Long, couleurs: List<Pair<String, Long>> = COULEURS, choisir: (Long) -> Unit) =
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         couleurs.forEach { (nom, v) ->
             Box(
@@ -746,7 +746,7 @@ private fun AppelTasker(p: Pilote) = Carte("Appel depuis Tasker") {
         }
     }
     if (ordre) Text(
-        "Ordres possibles après « faire: » : respiration et lumieres (rouge, jaune, vert, cyan, bleu, violet, blanc), volume (0 à 100), radio (son nom, ou stop), danse (son nom), dodo, reveil, dire (un texte), demande (une phrase comprise par l'IA).",
+        "Ordres possibles après « faire: » : respiration et lumieres (rouge, jaune, vert, cyan, bleu, violet, blanc), volume (0 à 100), radio (son nom, ou stop), danse (son nom), arrivee (le nom d'un de tes lieux), dodo, reveil, dire (un texte), demande (une phrase comprise par l'IA).",
         style = MaterialTheme.typography.bodySmall
     )
     Text("Le premier extra contient une clef propre à ton téléphone : ne la partage pas.", style = MaterialTheme.typography.bodySmall)
@@ -786,6 +786,7 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
     fun choisir(l: Lapin) {
         Stockage.mac = l.mac
         Stockage.nomLapin = l.nom
+        Veille.regler(c)
         trouves = emptyList()
         p.faire { p.actualiser(); p.messages.showSnackbar("${l.nom} est relié") }
     }
@@ -840,6 +841,7 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
         )
     }
 
+    ReglagesAvis(p)
     BoutonsTete(p)
 
     var actives by remember { mutableStateOf(Extension.entries.filter { it.active }.toSet()) }
@@ -851,11 +853,12 @@ fun EcranLapin(p: Pilote, apparence: Apparence, choisirApparence: (Apparence) ->
                     Text(e.texte, fontWeight = FontWeight.Bold)
                     Text(e.aide, style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(e in actives, { v -> e.active = v; actives = if (v) actives + e else actives - e; p.maison = Maison.active },
+                Switch(e in actives, { v -> e.active = v; actives = if (v) actives + e else actives - e; p.maison = Maison.active; if (e == Extension.ARRIVEES) p.faire { Arrivees.regler(c) } },
                     Modifier.padding(start = 8.dp).semantics { contentDescription = "Extension ${e.texte}" })
             }
         }
     }
+    if (Extension.ARRIVEES in actives) ReglagesArrivees(p)
     if (Extension.TELLDUS in actives) JetonMaison(p, Source.TELLDUS, "A créer sur live.telldus.com : Profil, puis API tokens.")
     if (Extension.TUYA in actives) JetonMaison(p, Source.TUYA, "A créer sur tuya.ai, avec le compte de l'appli Tuya ou Smart Life.")
     if (Extension.OPTIMUS in actives) AdresseOptimus(p)

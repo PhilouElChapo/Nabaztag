@@ -3,7 +3,6 @@ package io.github.philouelchapo.nabplus
 import android.Manifest
 import android.app.Activity
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -25,7 +24,7 @@ object Confirmation {
     val attente = MutableStateFlow<Demande?>(null)
     /** Vrai quand l'appli est a l'ecran. */
     @Volatile var visible = false
-    private const val CANAL = "confirmation"
+    private val CANAL = Avis.CONFIRMATION.canal
     private const val NOTE = 41
     private val tour = Mutex()
 
@@ -58,7 +57,7 @@ object Confirmation {
                     Stockage.noter("${quoi.replace("\n", ", ")} : confirmation impossible, notifications refusées", false)
                     return@withLock false
                 }
-                nm.createNotificationChannel(NotificationChannel(CANAL, "Confirmations", NotificationManager.IMPORTANCE_HIGH))
+                Avis.creer(c)
                 nm.notify(NOTE, note(c, d, delai))
             }
             (withTimeoutOrNull(delai) { d.reponse.await() } ?: false).also { if (!it) Stockage.noter("${quoi.replace("\n", ", ")} : non confirmé", false) }

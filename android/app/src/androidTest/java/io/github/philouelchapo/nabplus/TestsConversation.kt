@@ -64,6 +64,57 @@ class TestsConversation {
     /** Les deux dernieres phrases dites : un message long est decoupe. */
     private fun finDite() = appels.filter { it.startsWith("speak") }.takeLast(2).joinToString()
 
+    @Test fun messageEnNotification() = runBlocking {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(c.packageName, "android.permission.POST_NOTIFICATIONS")
+        val nm = c.getSystemService(android.app.NotificationManager::class.java)
+        nm.cancelAll()
+        Avis.creer(c)
+        assertTrue("les categories existent sans attendre", Avis.entries.all { nm.getNotificationChannel(it.canal) != null })
+        Redacteur.essai = { throw AssertionError("un message ne passe pas par l'IA") }
+        fun recus(): List<String> { Thread.sleep(700); return nm.activeNotifications.map { it.notification.extras.getCharSequence("android.text").toString() } }
+        oreille += "Envoyer un message, je rentre à 19 heures"
+        Conversation.tour(c)
+        assertTrue("${recus()}", recus() == listOf("Je rentre à 19 heures"))
+        assertTrue("$appels", finDite().contains("envoyé"))
+        nm.cancelAll(); appels.clear(); oreille += listOf("Envoie message", "Pense au pain")
+        Conversation.tour(c)
+        assertTrue("${recus()}", recus() == listOf("Pense au pain"))
+        assertTrue("$appels", appels.any { "Quel est ton message" in it })
+        nm.cancelAll(); oreille += listOf("Envoie message", "Annule")
+        Conversation.tour(c)
+        assertTrue("annulé : rien ne part", recus().isEmpty())
+    }
+
+    @Test fun deconnexion() = runBlocking {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(c.packageName, "android.permission.POST_NOTIFICATIONS")
+        val nm = c.getSystemService(android.app.NotificationManager::class.java)
+        nm.cancelAll()
+        Stockage.mac = "0a0b0c0d0e0f"; Stockage.nomLapin = "Pompon"
+        var enLigne = false
+        Terrier.essai = { _, _, _ -> Reponse(200, """{"rabbits":[{"mac":"0a0b0c0d0e0f","name":"Pompon","online":$enLigne}]}""") }
+        fun titre(): String? { Thread.sleep(700); return nm.activeNotifications.firstOrNull()?.notification?.extras?.getCharSequence("android.title")?.toString() }
+        Veille.verifier(c); assertTrue("un seul échec ne suffit pas", titre() == null)
+        Veille.verifier(c); assertTrue("${titre()}", titre() == "Pompon est déconnecté")
+        enLigne = true; Veille.verifier(c); assertTrue("${titre()}", titre() == "Pompon est revenu")
+        nm.cancelAll(); Stockage.mac = ""; Stockage.nomLapin = ""
+    }
+
+    @Test fun arrivee() = runBlocking {
+        val e = ENDROITS[0].copy(jingle = "Chimes3")
+        Stockage.saluer(1, 0)
+        assertTrue(Arrivees.jouer(e).ok)
+        val a = appels.filter { it.startsWith("leds") || it.startsWith("speak") || it.startsWith("jingle") }
+        assertTrue("$a", a.size == 12 && a.take(10).all { "left" in it && "middle" in it && "right" in it && "top" !in it && "bottom" !in it } && "Bienvenue" in a[10] && "Chimes3" in a[11])
+        appels.clear()
+        assertTrue("pas deux fois en une demi-heure", !Arrivees.jouer(e).ok && appels.none { it.startsWith("speak") })
+        assertTrue("l'essai passe toujours", Arrivees.jouer(e, essai = true).ok)
+        appels.clear(); Stockage.saluer(1, 0)
+        Terrier.essai = { _, chemin, _ -> appels += chemin; Reponse(200, """{"asleep":true}""") }
+        assertTrue("le lapin dort", !Arrivees.jouer(e).ok && appels.none { "speak" in it || "leds" in it })
+        assertTrue("position chiffrée", Stockage.chiffrerPosition(48.85, 2.35).let { x -> Stockage.position(e.copy(position = x)) == 48.85 to 2.35 })
+        Stockage.saluer(1, 0)
+    }
+
     @Test fun jamaisMuet() = runBlocking {
         oreille += listOf("Mets la radio", "", "")
         Conversation.tour(c)

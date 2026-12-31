@@ -92,7 +92,7 @@ object Stockage {
     fun extension(e: Extension): Boolean = p.getBoolean("ext_${e.name}", when (e) {
         Extension.TELLDUS -> p.contains("telldus")
         Extension.TASKER -> p.contains("clef_tasker")
-        Extension.TUYA, Extension.OPTIMUS, Extension.LIBRE -> false
+        Extension.ARRIVEES, Extension.TUYA, Extension.OPTIMUS, Extension.LIBRE -> false
     })
 
     fun activerExtension(e: Extension, v: Boolean) = p.edit().putBoolean("ext_${e.name}", v).apply()
@@ -119,6 +119,37 @@ object Stockage {
     var toujoursConfirmer: Boolean
         get() = p.getBoolean("toujours_confirmer", true)
         set(v) = p.edit().putBoolean("toujours_confirmer", v).apply()
+
+    var endroits: List<Endroit>
+        get() = lireEndroits(p.getString("endroits", "[]").orEmpty())
+        set(v) = p.edit().putString("endroits", ecrireEndroits(v)).apply()
+
+    fun chiffrerPosition(latitude: Double, longitude: Double): String = Coffre.chiffrer("$latitude;$longitude")
+
+    fun position(e: Endroit): Pair<Double, Double>? =
+        (if (e.position.isEmpty()) "" else Coffre.lire(e.position)).split(";").mapNotNull { it.toDoubleOrNull() }.let { if (it.size == 2) it[0] to it[1] else null }
+
+    fun derniereArrivee(n: Int): Long = p.getLong("arrivee_$n", 0)
+    fun saluer(n: Int, quand: Long) = p.edit().putLong("arrivee_$n", quand).apply()
+
+    /** Combien de fois « Toujours autoriser » a ete demande : Android ne repose plus la question apres deux refus. */
+    var positionDemandes: Int
+        get() = p.getInt("position_demandes", 0)
+        set(v) = p.edit().putInt("position_demandes", v).apply()
+
+    /** Sons d'origine du lapin, gardes pour les avoir sans attendre. */
+    var jingles: List<String>
+        get() = lireJingles(p.getString("jingles", "[]").orEmpty())
+        set(v) = p.edit().putString("jingles", JSONArray(v).toString()).apply()
+
+    /** Prevenir quand le lapin est deconnecte. */
+    var veille: Boolean
+        get() = p.getBoolean("veille", true)
+        set(v) = p.edit().putBoolean("veille", v).remove("veille_echecs").remove("veille_prevenu").apply()
+
+    var suivi: Suivi
+        get() = Suivi(p.getInt("veille_echecs", 0), p.getBoolean("veille_prevenu", false))
+        set(v) = p.edit().putInt("veille_echecs", v.echecs).putBoolean("veille_prevenu", v.prevenu).apply()
 
     /** Combien de fois l'autorisation des notifications a ete demandee. */
     var notifDemandes: Int
@@ -159,7 +190,7 @@ object Stockage {
 
     var mac: String
         get() = p.getString("mac", "").orEmpty()
-        set(v) = p.edit().putString("mac", v.lowercase().filter { it in "0123456789abcdef" }).apply()
+        set(v) = p.edit().putString("mac", v.lowercase().filter { it in "0123456789abcdef" }).remove("veille_echecs").remove("veille_prevenu").apply()
 
     var nomLapin: String
         get() = p.getString("nom", "").orEmpty()

@@ -36,6 +36,7 @@ object Conversation {
         var avant: String? = "Je t'écoute."
         var relance = false                             // une seconde chance a chaque prise de parole, question comprise
         var reponses = 0
+        var dicte = false                               // il vient de demander le texte du message
         while (true) {
             signaler(avant)?.let { if (!it.ok) return (compte + if (it.code == -1) it.corps else it.erreur).joinToString("\n") }
             val r = Terrier.ecouter(Stockage.secondesEcoute)
@@ -55,6 +56,18 @@ object Conversation {
             relance = false
             Stockage.noter("Entendu : $entendu", true)
             compte += lireEcoute(r)
+            val message = if (dicte) entendu else lireMessage(entendu)
+            if (message != null) {
+                if (message.isEmpty()) {
+                    dicte = true
+                    Terrier.dire("Quel est ton message ?")
+                    avant = null
+                    continue
+                }
+                val dit = if (dicte && annuleMessage(message)) "D'accord, je n'envoie rien." else Messages.transmettre(c, message.replaceFirstChar { it.uppercase() })
+                Terrier.dire(dit)
+                return (compte + "Réponse : $dit").joinToString("\n")
+            }
             if (o?.optString("answer").orEmpty().isNotEmpty()) return compte.joinToString("\n")
             val (dit, attend) = echanger(c, entendu)
             compte += dit
@@ -68,6 +81,11 @@ object Conversation {
 
     /** Ce qui s'est passe, et si le lapin attend une reponse. */
     private suspend fun echanger(c: Context, demande: String): Pair<String, Boolean> {
+        lireMessage(demande)?.takeIf { it.isNotEmpty() }?.let { m ->           // demande ecrite, ou venue de Tasker
+            val dit = Messages.transmettre(c, m)
+            Terrier.dire(dit)
+            return "Réponse : $dit" to false
+        }
         if (Stockage.clefIa(Stockage.ia).isEmpty()) return "Pour qu'il réponde, saisis une clef Claude ou Gemini dans l'onglet Lapin." to false
         val meteo = if (Stockage.lieuChoisi) chercherMeteo(0) else null
         val jour = SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.FRANCE).format(Date())
@@ -120,6 +138,15 @@ fun consigneReponse(
     append("Si tu ne sais pas, dis-le simplement.")
 }
 
+/** Fait travailler le lapin quand l'appli est fermee. faire vide : une conversation. */
+internal fun lancerEnFond(c: Context, faire: String, valeur: String): Boolean {
+    val b = PersistableBundle().apply { putString("faire", faire); putString("valeur", valeur.take(1000)) }
+    val numero = if (faire.isEmpty()) 7 else 100 + (System.nanoTime() / 1000 % 1_000_000).toInt()      // plusieurs ordres peuvent se suivre
+    val j = JobInfo.Builder(numero, ComponentName(c, EcouteEnFond::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setExtras(b)
+    if (Build.VERSION.SDK_INT >= 31) j.setExpedited(true) else j.setOverrideDeadline(0)
+    return c.getSystemService(JobScheduler::class.java).schedule(j.build()) == JobScheduler.RESULT_SUCCESS
+}
+
 /** Porte d'entree pour Tasker et AutoRemote : n'obeit qu'avec la clef affichee dans l'appli. */
 class Declencheur : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -130,11 +157,7 @@ class Declencheur : BroadcastReceiver() {
             return
         }
         val faire = if (intent.action == ORDRE) intent.getStringExtra("faire").orEmpty().ifBlank { "?" } else ""
-        val b = PersistableBundle().apply { putString("faire", faire); putString("valeur", intent.getStringExtra("valeur").orEmpty().take(1000)) }
-        val numero = if (faire.isEmpty()) 7 else 100 + (System.currentTimeMillis() % 100_000).toInt()      // plusieurs ordres peuvent se suivre
-        val j = JobInfo.Builder(numero, ComponentName(context, EcouteEnFond::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setExtras(b)
-        if (Build.VERSION.SDK_INT >= 31) j.setExpedited(true) else j.setOverrideDeadline(0)
-        val ok = context.getSystemService(JobScheduler::class.java).schedule(j.build()) == JobScheduler.RESULT_SUCCESS
+        val ok = lancerEnFond(context, faire, intent.getStringExtra("valeur").orEmpty())
         val quoi = if (faire.isEmpty()) "le lapin va écouter" else "ordre « $faire »"
         Stockage.noter(if (ok) "Appel de Tasker : $quoi" else "Appel de Tasker : Android a refusé de démarrer ($quoi)", ok)
     }
@@ -172,6 +195,8 @@ class EcouteEnFond : JobService() {
     private suspend fun obeir(faire: String, valeur: String) {
         when (faire.trim().lowercase()) {
             "dire" -> Terrier.dire(valeur)
+            "arrivee" -> Stockage.endroits.firstOrNull { it.numero.toString() == valeur || it.nom.equals(valeur.trim(), true) }?.let { Arrivees.jouer(it) }
+                ?: Stockage.noter("Lieu inconnu : $valeur", false)
             "demande" -> Stockage.noter("Demande : " + Conversation.repondre(this, valeur).replace("\n", " · "), true)
             else -> {
                 val cat = Executeur.catalogue()
