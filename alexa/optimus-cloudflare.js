@@ -358,15 +358,22 @@ async function patienter(c) {
 }
 
 /** L'animation de l'ecran : une ligne de barres rouges qui respire lentement, du centre vers les bords. */
-function animation(photo) {
+/** Sans nouvelle demande, l'ecran se ferme seul. Chaque reponse renvoie l'ecran, donc repart de zero. */
+const fermeture = actif => ({ type: "Finish", sequencer: "fin", delay: actif + REPOS });
+
+/** Combien de temps HAL parle, a peu pres : mesure sur 52 reponses reelles (0,06 s par lettre), arrondi au-dessus. */
+const dureeVoix = m => { const p = phrases((m.dave ? DAVE + " " : "") + (m.dave && m.seul ? "" : m.texte)); return 1500 + p.join("").length * 70 + Math.max(0, p.length - 1) * 420; };
+const MICRO = 9000, REPOS = 20000;          // apres la reponse, Alexa ecoute environ 8 secondes ; puis l'image attend, fixe, avant de se fermer
+
+function animation(photo, actif) {
   const n = 25, m = 12, barres = [], gestes = [];
   for (let i = 0; i < n; i++) {
     const d = Math.abs(i - m);
     barres.push({ type: "Frame", id: "b" + i, transform: [{ scaleY: 0.22 }], width: photo ? "5dp" : "10dp", height: Math.round((70 + (m - d) * 15) * (photo ? 0.225 : 1)) + "dp", borderRadius: photo ? "2dp" : "5dp", backgroundColor: "#E3241B", opacity: +(0.35 + 0.65 * (1 - d / m)).toFixed(2), spacing: i ? (photo ? "5dp" : "9dp") : "0dp" });
-    gestes.push({ type: "AnimateItem", componentId: "b" + i, sequencer: "vague" + i, delay: d * 110, duration: 1500 + (i % 3) * 220, repeatCount: 10000000, repeatMode: "reverse", easing: "ease-in-out", value: [{ property: "transform", from: [{ scaleY: 0.22 }], to: [{ scaleY: 1 }] }] });
+    gestes.push({ type: "AnimateItem", componentId: "b" + i, sequencer: "vague" + i, delay: d * 110, duration: 1500 + (i % 3) * 220, repeatCount: Math.max(1, 2 * Math.round((actif - d * 110) / (1500 + (i % 3) * 220) / 2) - 1), repeatMode: "reverse", easing: "ease-in-out", value: [{ property: "transform", from: [{ scaleY: 0.22 }], to: [{ scaleY: 1 }] }] });
   }
-  // une piste (sequencer) par barre et un tres grand nombre de tours : Amazon ignore les nombres negatifs
-  return { type: "APL", version: "1.8", theme: "dark", settings: { idleTimeout: 60000 }, onMount: [{ type: "Parallel", commands: gestes }],
+  // une piste (sequencer) par barre ; un nombre pair de demi-tours, pour finir au repos quand HAL n'ecoute plus
+  return { type: "APL", version: "1.8", theme: "dark", settings: { idleTimeout: actif + REPOS + 10000 }, onMount: [{ type: "Parallel", commands: [...gestes, fermeture(actif)] }],
     mainTemplate: { parameters: ["payload"], items: [{ type: "Frame", width: "100vw", height: "100vh", backgroundColor: "#050505", items: [{ type: "Container", width: "100vw", height: "100vh", alignItems: "center", justifyContent: "center",
       items: photo ? [
         { type: "Image", source: photo, width: "100vw", height: "100vh", scale: "best-fit", align: "center", position: "absolute", top: "0dp", left: "0dp" },          // la photo reste telle quelle
@@ -386,8 +393,9 @@ async function rendre(m, c) {
   const fixe = k => c.env.FIXES ? base + c.env.FIXES + "-" + k + ".mp3" : base + k + ".mp3";
   // IMAGE : « animation », une adresse https, ou « animation » suivi d'une adresse pour la vague par-dessus une photo
   const reglee = (c.env.IMAGE || "").trim(), vague = /^animation(\s|$)/i.test(reglee), envoyee = c.env.PHOTO ? c.origine + "/son/photo-" + c.env.PHOTO + ".jpg" : "", image = envoyee && reglee ? envoyee : reglee.replace(/^animation\s*/i, ""), lien = /^https:\/\/[^\s"<>]+$/.test(image);
+  const actif = dureeVoix(m) + MICRO + (m.relance ? 7000 + MICRO : 0);          // une relance : la phrase de Dave, puis une deuxieme ecoute
   if ((m.ecran || m.ouvert) && c.vue && c.style && (vague || lien)) r.directives = [{ type: "Alexa.Presentation.APL.RenderDocument", token: "ecran", datasources: {},
-    document: vague ? animation(lien ? image : "") : { type: "APL", version: "1.8", theme: "dark", mainTemplate: { parameters: ["payload"], items: [{ type: "Image", source: image, width: "100vw", height: "100vh", scale: "best-fit", align: "center" }] } } }];
+    document: vague ? animation(lien ? image : "", actif) : { type: "APL", version: "1.8", theme: "dark", settings: { idleTimeout: actif + REPOS + 10000 }, onMount: [fermeture(actif)], mainTemplate: { parameters: ["payload"], items: [{ type: "Image", source: image, width: "100vw", height: "100vh", scale: "best-fit", align: "center" }] } } }];
   // la reponse ecrite, pour l'appli Alexa du telephone ; jamais aux appareils a ecran, pour ne pas allumer une television
   // sur le telephone, la fiche ecrite porte une image fixe : la photo envoyee par la page /voix, sinon IMAGE_TEL, ou a defaut IMAGE
   const photo = envoyee || (c.env.IMAGE_TEL || c.env.IMAGE || "").trim().replace(/^animation\s+(?=https:)/i, "").replace(/^animation$/i, "animation"), vignette = photo === "animation" ? c.origine + "/son/barres.png" : /^https:\/\/\S+$/.test(photo) ? photo : "";
@@ -420,6 +428,7 @@ async function rendre(m, c) {
       const reste = suite.slice(manque).filter(x => x.x).map(x => x.x);
       suite = debutPret ? [...suite.slice(0, manque - 1), 520, fixe("poursuivre")] : [fixe("attente")];
       m.attributs = { ...(m.attributs || {}), suite: reste };
+      encore = [fixe("dave")];          // il attend un « oui »
       r.shouldEndSession = false;
     }
     suite = suite.map(x => x.adresse || x); encore = encore.map(x => x.adresse || x);
@@ -987,7 +996,7 @@ export default {
       if (style) fond(rafraichir(env, 60000).catch(() => {}));          // les mesures sont lues pendant le bonjour
       fond(meteo(env, "").catch(() => {}));
       const prenom = (env.PRENOM || "").trim();
-      return rendre({ ecran: true, son: style ? "bonjour" : "", secours: "Bonjour" + (prenom ? " " + prenom : "") + ".", texte: style ? "Bonjour" + (prenom ? " " + prenom : "") + ", je suis Hal neuf mille." : (env.ACCUEIL || "Oui ?").trim(), ouvert: true, relance: true, ...(deja ? { attributs: { avant: (((a.session || {}).attributes || {}).avant || []).slice(-3) } } : {}) }, c);
+      return rendre({ ecran: true, son: style ? "bonjour" : "", secours: "Bonjour" + (prenom ? " " + prenom : "") + ".", texte: style ? "Bonjour" + (prenom ? " " + prenom : "") + ", je suis Hal neuf mille." : (env.ACCUEIL || "Oui ?").trim(), ouvert: true, ...(style ? {} : { relance: true }), ...(deja ? { attributs: { avant: (((a.session || {}).attributes || {}).avant || []).slice(-3) } } : {}) }, c);
     }
     if (r.type !== "IntentRequest") return rendre({ texte: "Je n'ai pas compris.", dave: true, seul: true }, c);
     let nom = r.intent.name;
@@ -1004,7 +1013,7 @@ export default {
     if (nom === "AMAZON.YesIntent" && !att.attente && Array.isArray(att.suite)) return dire(att.suite.slice(0, 40).map(String).join(" "), {}, true, { partie: true, reprise: true });
     // « oui » apres « Ma reponse est presque prete », ou apres une proposition
     let relire = "";
-    const finir = (p, q) => dire(p.dire, { avant: [...avant, [q, p.dire]], ...(p.propose ? { propose: p.propose } : {}), ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true, { dave: p.rate, seul: p.seul, partie: !p.actions, relance: style && p.actions ? "Rien n'a été fait." : undefined });
+    const finir = (p, q) => dire(p.dire, { avant: [...avant, [q, p.dire]], ...(p.propose ? { propose: p.propose } : {}), ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true, { dave: p.rate, seul: p.seul, partie: !p.actions, relance: style && p.actions ? "Rien n'a été fait." : style && p.propose ? true : undefined });
     if (nom === "AMAZON.YesIntent" && !att.attente && (att.tard || att.propose)) {
       relire = String(att.propose || att.tard.phrase || "").slice(0, 300);
       if (att.tard) {
@@ -1048,7 +1057,7 @@ export default {
             if (env.TABLEAU) await env.TABLEAU.put("tard:" + id, JSON.stringify(x), { expirationTtl: 300 });
             await Promise.allSettled(phrases(x.dire).slice(0, 8).map(y => prevoir(y, c).p));
           }).catch(() => {}));
-          return dire("Ma réponse est presque prête. Tu veux l'entendre ?", { tard: { id, phrase } }, true, { son: "attente" });
+          return dire("Ma réponse est presque prête. Tu veux l'entendre ?", { tard: { id, phrase } }, true, { son: "attente", relance: style ? true : undefined });
         }
       }
       console.log("Entendu : " + phrase + " | Réponse : " + p.dire + " | " + (Date.now() - depart) + " ms");
