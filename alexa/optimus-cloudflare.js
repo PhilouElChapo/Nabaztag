@@ -2,7 +2,7 @@
 // Un ordre ne part que de la fonction confirmer(), appelee seulement quand la personne repond « oui » a la question posee juste avant.
 // Secrets a saisir dans Cloudflare : CODE, CLAUDE, TUYA, TELLDUS. Facultatifs : SURNOMS et ACCUEIL, en texte libre ; VOIX : Mathieu, Celine, Lea ou HAL.
 // Voix HAL : secret GEMINI, texte PRENOM, et texte VOIX_GEMINI (numero voice_… de la voix creee avec la meme clef Gemini).
-// IMAGE, facultatif : adresse https d'une image PNG ou JPG a montrer a l'ouverture sur un appareil a ecran. Sans elle, rien n'est envoye a l'ecran.
+// IMAGE, facultatif : « animation » pour l'animation rouge, ou l'adresse https d'une image PNG ou JPG, montree a l'ouverture sur un appareil a ecran. Sans elle, rien n'est envoye a l'ecran.
 // Espace de stockage (KV) a relier sous le nom TABLEAU.
 
 // ==================== LES PROMPTS DE LA VOIX ====================
@@ -319,6 +319,19 @@ async function patienter(c) {
   } catch (e) { console.log("Un instant : " + e.message); }
 }
 
+/** L'animation de l'ecran : une ligne de barres rouges qui respire lentement, du centre vers les bords. */
+function animation() {
+  const n = 25, m = 12, barres = [], gestes = [];
+  for (let i = 0; i < n; i++) {
+    const d = Math.abs(i - m);
+    barres.push({ type: "Frame", id: "b" + i, transform: [{ scaleY: 0.22 }], width: "10dp", height: (70 + (m - d) * 15) + "dp", borderRadius: "5dp", backgroundColor: "#E3241B", opacity: +(0.35 + 0.65 * (1 - d / m)).toFixed(2), spacing: i ? "9dp" : "0dp" });
+    gestes.push({ type: "AnimateItem", componentId: "b" + i, delay: d * 110, duration: 1500 + (i % 3) * 220, repeatCount: -1, repeatMode: "reverse", easing: "ease-in-out", value: [{ property: "transform", from: [{ scaleY: 0.22 }], to: [{ scaleY: 1 }] }] });
+  }
+  return { type: "APL", version: "1.8", theme: "dark", onMount: [{ type: "Parallel", commands: gestes }],
+    mainTemplate: { parameters: ["payload"], items: [{ type: "Frame", width: "100vw", height: "100vh", backgroundColor: "#050505", items: [{ type: "Container", width: "100vw", height: "100vh", alignItems: "center", justifyContent: "center",
+      items: [{ type: "Container", direction: "row", alignItems: "center", height: "320dp", items: barres }] }] }] } };
+}
+
 const joue = (sources, jeton) => ({ type: "Alexa.Presentation.APLA.RenderDocument", token: jeton, document: { version: "0.91", type: "APLA", mainTemplate: { parameters: ["payload"], item: { type: "Sequencer", items: sources.map(x => typeof x === "number" ? { type: "Silence", duration: x } : { type: "Audio", source: x }) } } }, datasources: {} });
 
 /** Fabrique la reponse envoyee a Alexa. m : texte, dave (la phrase celebre avant), seul (elle suffit), son (phrase enregistree), ouvert, relance, attributs. */
@@ -328,7 +341,9 @@ async function rendre(m, c) {
     return Response.json({ version: "1.0", ...(m.attributs || v ? { sessionAttributes: s } : {}), response: r });
   };
   const base = c.origine + "/son/";
-  if (m.ecran && c.vue && /^https:\/\/[^\s"<>]+$/.test((c.env.IMAGE || "").trim())) r.directives = [{ type: "Alexa.Presentation.APL.RenderDocument", token: "ecran", document: { type: "APL", version: "1.8", theme: "dark", mainTemplate: { parameters: ["payload"], items: [{ type: "Image", source: c.env.IMAGE.trim(), width: "100vw", height: "100vh", scale: "best-fit", align: "center" }] } }, datasources: {} }];
+  const image = (c.env.IMAGE || "").trim();
+  if (m.ecran && c.vue && (image.toLowerCase() === "animation" || /^https:\/\/[^\s"<>]+$/.test(image))) r.directives = [{ type: "Alexa.Presentation.APL.RenderDocument", token: "ecran", datasources: {},
+    document: image.toLowerCase() === "animation" ? animation() : { type: "APL", version: "1.8", theme: "dark", mainTemplate: { parameters: ["payload"], items: [{ type: "Image", source: image, width: "100vw", height: "100vh", scale: "best-fit", align: "center" }] } } }];
   // la reponse ecrite, pour l'appli Alexa du telephone ; jamais aux appareils a ecran, pour ne pas allumer une television
   if (c.style && !c.vue) r.card = { type: "Simple", title: "HAL 9000", content: (m.dave ? DAVE + (m.seul ? "" : "\n") : "") + (m.dave && m.seul ? "" : vouvoyer(m.texte)).replace(/À/g, "A").replace(/[ÉÈÊ]/g, "E") };
   const duree = () => " (" + Object.entries({ ...c.temps, total: Date.now() - c.depart }).map(([k, v]) => k + " " + (v / 1000).toFixed(1).replace(".", ",") + " s").join(", ") + ")";
