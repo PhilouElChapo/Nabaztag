@@ -755,7 +755,7 @@ function visees(phrase, fiches) {
 }
 
 async function etats(phrase, fiches, env) {
-  const tous = visees(phrase, fiches), l = tous.slice(0, 16);
+  const tous = visees(phrase, fiches), l = tous.slice(0, 20);
   if (!l.length) return "";
   const clef = (env.TUYA || "").trim();
   const radio = l.some(f => f.source === "TELLDUS") && env.TELLDUS ? tenace("https://pa-api.telldus.com/oauth2/devices/list?supportedMethods=951", env.TELLDUS.trim()).then(j => new Map((j.device || []).map(d => [String(d.id), d]))).catch(() => null) : null;
@@ -778,7 +778,15 @@ async function etats(phrase, fiches, env) {
       return "- " + f.dire + " : " + (x.join(", ") || "état non communiqué");
     } catch (e) { return "- " + f.dire + " : illisible pour l'instant"; }
   }));
-  return lignes.filter(Boolean).join("\n") + (tous.length > l.length ? "\n(liste limitée à " + l.length + " appareils sur " + tous.length + " : dis-le)" : "");
+  // « quels radiateurs sont allumes » : le tri est fait ici, Claude ne recoit que la bonne reponse
+  const bonnes = lignes.filter(Boolean), voulu = [[/allum[ée]e?s?/i, "allumé"], [/[ée]teinte?s?/i, "éteint"], [/ouverte?s?/i, "ouvert"], [/ferm[ée]e?s?/i, "fermé"], [/hors ligne/i, "hors ligne"]].find(x => x[0].test(phrase));
+  if (voulu && bonnes.length > 1 && /(?<![a-zà-ÿ])(quel(le)?s|lesquel(le)?s|combien|il y a|y a t il|les|des|tous|toutes|ce qui|qui est)(?![a-zà-ÿ])/i.test(phrase)) {
+    const oui = bonnes.filter(x => new RegExp(" : (dernier ordre envoyé : |dernier ordre : )?" + voulu[1]).test(x)), flous = bonnes.filter(x => /illisible|non communiqué|aucun ordre connu|hors ligne$/.test(x) && !oui.includes(x)), autres = bonnes.length - oui.length - flous.length;
+    return "TRI DEJA FAIT. Etat demandé : " + voulu[1] + ". Appareils concernés : " + oui.length + ".\n" + oui.join("\n") + "\nNombre d'autres appareils, qui ne sont pas dans cet état : " + autres + "." + (flous.length ? "\nEtat inconnu :\n" + flous.join("\n") : "") +
+      (tous.length > l.length ? "\n(seulement " + l.length + " appareils lus sur " + tous.length + " : dis-le)" : "") +
+      "\nCommence par le nombre, puis nomme seulement les appareils concernés, en phrases complètes, sans deux-points, comme : Deux radiateurs sont allumés, celui de l'entrée et celui du couloir, tous deux en hors gel. Ne nomme jamais les autres : dis seulement, en une phrase, que les autres ne le sont pas.";
+  }
+  return bonnes.join("\n") + (tous.length > l.length ? "\n(liste limitée à " + l.length + " appareils sur " + tous.length + " : dis-le)" : "");
 }
 
 async function comprendre(phrase, avant, env, depart, ordre, style, temps, fil) {
