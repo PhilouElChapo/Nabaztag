@@ -1,0 +1,4 @@
+import {writeFileSync} from "fs";const l=[],B="https://terrier.cyberloutre.fr/api",H={headers:{Authorization:"Bearer "+process.env.NA.trim(),Accept:"application/json"}};
+const g=async p=>{const r=await fetch(B+p,H);return[r.status,await r.text()]};
+try{const j=await g("/jingles");l.push("JINGLES "+j[0]+" "+j[1].slice(0,3000));const r=await g("/rabbits");const x=JSON.parse(r[1]);const t=(Array.isArray(x)?x:x.rabbits||x.result||[]);l.push("LAPINS "+r[0]+" "+t.length+" clefs "+Object.keys(t[0]||{}).join()+" online="+t[0]?.online+" last_seen="+t[0]?.last_seen);const o=await g("/docs");l.push("DOCS "+o[0]+" "+o[1].replace(/<[^>]+>/g," ").replace(/\s+/g," ").match(/.{0,300}jingle.{0,400}/gi)?.slice(0,3).join("\n"))}catch(e){l.push("ERR "+e.message)}
+writeFileSync("/tmp/s.json",JSON.stringify(l));
