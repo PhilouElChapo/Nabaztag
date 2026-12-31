@@ -571,6 +571,77 @@
             "hal {libre}",
             "al {libre}"
           ]
+        },
+        {
+          "name": "MesureTemperature",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "température {phrase}",
+            "la température {phrase}",
+            "donne la température {phrase}",
+            "quelle température {phrase}",
+            "combien fait il {phrase}"
+          ]
+        },
+        {
+          "name": "MesureExterieur",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "température extérieure {phrase}",
+            "la température extérieure {phrase}",
+            "donne la température extérieure {phrase}",
+            "donne moi la température extérieure {phrase}",
+            "quelle est la température extérieure {phrase}"
+          ]
+        },
+        {
+          "name": "MesureHumidite",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "humidité {phrase}",
+            "l'humidité {phrase}",
+            "donne l'humidité {phrase}"
+          ]
+        },
+        {
+          "name": "QuestionDonne",
+          "slots": [
+            {
+              "name": "phrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "donne {phrase}"
+          ]
+        },
+        {
+          "name": "FixeExterieur",
+          "slots": [],
+          "samples": [
+            "température extérieure",
+            "la température extérieure",
+            "donne la température extérieure",
+            "donne moi la température extérieure",
+            "quelle est la température extérieure",
+            "quelle température fait il dehors",
+            "combien fait il dehors"
+          ]
         }
       ],
       "types": [
