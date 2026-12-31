@@ -64,5 +64,10 @@ await dit("DemandeIntent","l'état du radiateur du salon entrée");ok("etat : ra
 await dit("DemandeIntent","et celui du couloir");ok("etat : suite",/lu à l'instant :\n- radiateur salon couloir/.test(vu),vu.match(/Etat des appareils[^]{0,200}/)?.[0]);
 ses={};await dit("DemandeIntent","le volet séjour est ouvert");ok("etat Telldus : dernier ordre",vu.includes("- volet séjour : dernier ordre envoyé : ouvert"),vu.match(/Etat des appareils[^]{0,200}/)?.[0]);
 ses={};await dit("DemandeIntent","la lampe est allumée");ok("etat : variateur",vu.includes("- lampe : dernier ordre envoyé : réglé à 50 %"));
-etat.switch=false;ses={};await dit("DemandeIntent","ce qui est allumé dans la maison");ok("etat : tous",(vu.match(/^- (radiateur|volet|lampe)/gm)||[]).length===5&&vu.includes("radiateur lingerie : éteint\n"),vu.match(/Etat des appareils[^]{0,400}/)?.[0]);
+globalThis.r2=1;{const b2=globalThis.fetch;globalThis.fetch=async(u,o)=>String(u).includes("/detail")?J({success:true,result:{online:!String(u).includes("r3"),properties:{switch:String(u).includes("/r1/"),mode:"cold",temp_set:20}}}):b2(u,o);
+const bloc=()=>vu.match(/Etat des appareils[^]{0,900}/)?.[0]||"";ses={};await dit("Conversation","peux tu me dire quels sont les radiateurs allumés à annecy");
+ok("tri : seulement les allumes",bloc().includes("Appareils concernés : 1.\n- radiateur salon entrée : allumé")&&!bloc().includes("radiateur salon couloir")&&bloc().includes("pas dans cet état : 1.")&&bloc().includes("Etat inconnu :\n- radiateur lingerie : hors ligne"),bloc());
+ses={};await dit("DemandeIntent","les radiateurs éteints");ok("tri : les eteints",bloc().includes("- radiateur salon couloir : éteint")&&!bloc().includes("salon entrée"),bloc());
+ses={};await dit("DemandeIntent","ce qui est allumé dans la maison");ok("tri : toute la maison",bloc().includes("Appareils concernés : 1.")&&!bloc().includes("salon couloir"),bloc());
+ses={};await dit("DemandeIntent","le radiateur du salon entrée est allumé");ok("une seule piece : etat simple",bloc().includes("- radiateur salon entrée : allumé, mode"),bloc());globalThis.fetch=b2;}
 c1=0;ses={};await dit("DemandeIntent","la température du salon");ok("pas de lecture inutile",!vu.includes("Etat des appareils"));ok("aucun ordre pendant les etats",ordres().filter(x=>!x[0].includes("devices/list")).length===0,JSON.stringify(ordres()));}
