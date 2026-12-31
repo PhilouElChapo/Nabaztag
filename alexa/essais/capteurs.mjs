@@ -17,7 +17,7 @@ ok("sans code",(await p(q("x"),"/")).startsWith("403"));
 ok("code non regle",(await p(q("x"),"/undefined",{})).startsWith("403"));
 ok("rien lu sans code",appels.length===0);
 ok("ouverture",(await p({request:{type:"LaunchRequest"}})).includes("Oui ?"));
-mode="tuyaKO"; await p(q("temp")); ok("panne Tuya dite a Claude",vu.includes("Illisibles pour l'instant : les capteurs Tuya"));
+mode="tuyaKO"; await p(q("température")); ok("panne Tuya dite a Claude",vu.includes("Illisibles pour l'instant : les capteurs Tuya"));
 mode="ok"; let r=await p(q("la température du salon",{avant:[["a","b"]]})); console.log(vu.split("\n").slice(0,6).join("\n"));
 ok("echelle et negatif",vu.includes("Capteur Salon : température -1,5 degrés, humidité 67 %")); ok("capteur vu une fois sur trois",vu.includes("Oublie : ")); ok("ancien",vu.includes("il y a 10 heures")); ok("memoire",vu.includes("« a »")&&JSON.parse(r.slice(4)).sessionAttributes.avant.length===2);
 ok("reste ouvert",r.includes('"shouldEndSession":false')); ok("radiateur ignore",!vu.includes("Radiateur"));
