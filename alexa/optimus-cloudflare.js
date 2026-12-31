@@ -36,7 +36,8 @@ const parole = t => voix ? { type: "SSML", ssml: '<speak><voice name="' + voix +
 // ---- la voix HAL : Gemini dit chaque phrase, le son est adouci ici, Alexa l'enchaine. Si un son manque a l'heure, Mathieu parle a sa place.
 
 const DAVE = "Je suis désolé Dave, j'ai bien peur de ne pas pouvoir faire ça.";
-const HZ = 16000, LIMITE = 7500;                           // Alexa coupe a 8 secondes
+const tardives = new Map();          // reponses en retard, gardees le temps du « oui »
+const HZ = 16000, LIMITE = 7200, ASSEZ = 5800;                           // Alexa coupe a 8 secondes
 const memoire = new Map();
 const UNITES = "zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit dix-neuf".split(" ");
 const DIZAINES = ["", "", "vingt", "trente", "quarante", "cinquante", "soixante", "soixante", "quatre-vingt", "quatre-vingt"];
@@ -68,7 +69,7 @@ function enLettres(t) {
     .replace(/\d+/g, x => n(x)).replace(/ {2,}/g, " ");
 }
 
-const VOUS = [["Tu confirmes une deuxième fois ?", "Confirmez-vous une seconde fois ?"], ["Tu confirmes ?", "Confirmez-vous ?"], ["D'accord, je ne fais rien.", "Bien. Je ne ferai rien."], ["D'accord.", "Bien."],
+const VOUS = [["Tu veux le résumé de la maison ?", "Souhaitez-vous le résumé de la maison ?"], ["Tu veux l'entendre ?", "Souhaitez-vous l'entendre ?"], ["Tu confirmes une deuxième fois ?", "Confirmez-vous une seconde fois ?"], ["Tu confirmes ?", "Confirmez-vous ?"], ["D'accord, je ne fais rien.", "Bien. Je ne ferai rien."], ["D'accord.", "Bien."],
   ["Je n'ai pas encore ton tableau d'appareils. Envoie-le depuis l'appli du lapin, onglet Maison.", "Je n'ai pas encore votre tableau d'appareils. Envoyez-le depuis l'application du lapin."],
   ["Vérifie les clefs", "Vérifiez les clefs"], ["vérifie tes appareils", "vérifiez vos appareils"], ["réessaie", "réessayez"], ["Répète ?", "Répétez, je vous prie."], ["Dis par exemple", "Dites par exemple"],
   ["Hors ligne : ", "Sont hors ligne : "], ["Il est hors ligne : ", "Est hors ligne : "], ["Ça n'a pas marché", "Cela n'a pas fonctionné"],
@@ -361,14 +362,15 @@ function animation(photo) {
   const n = 25, m = 12, barres = [], gestes = [];
   for (let i = 0; i < n; i++) {
     const d = Math.abs(i - m);
-    barres.push({ type: "Frame", id: "b" + i, transform: [{ scaleY: 0.22 }], width: "10dp", height: (70 + (m - d) * 15) * (photo ? 0.45 : 1) + "dp", borderRadius: "5dp", backgroundColor: "#E3241B", opacity: +(0.35 + 0.65 * (1 - d / m)).toFixed(2), spacing: i ? "9dp" : "0dp" });
-    gestes.push({ type: "AnimateItem", componentId: "b" + i, delay: d * 110, duration: 1500 + (i % 3) * 220, repeatCount: -1, repeatMode: "reverse", easing: "ease-in-out", value: [{ property: "transform", from: [{ scaleY: 0.22 }], to: [{ scaleY: 1 }] }] });
+    barres.push({ type: "Frame", id: "b" + i, transform: [{ scaleY: 0.22 }], width: photo ? "5dp" : "10dp", height: Math.round((70 + (m - d) * 15) * (photo ? 0.225 : 1)) + "dp", borderRadius: photo ? "2dp" : "5dp", backgroundColor: "#E3241B", opacity: +(0.35 + 0.65 * (1 - d / m)).toFixed(2), spacing: i ? (photo ? "5dp" : "9dp") : "0dp" });
+    gestes.push({ type: "AnimateItem", componentId: "b" + i, sequencer: "vague" + i, delay: d * 110, duration: 1500 + (i % 3) * 220, repeatCount: 10000000, repeatMode: "reverse", easing: "ease-in-out", value: [{ property: "transform", from: [{ scaleY: 0.22 }], to: [{ scaleY: 1 }] }] });
   }
-  return { type: "APL", version: "1.8", theme: "dark", onMount: [{ type: "Parallel", commands: gestes }],
+  // une piste (sequencer) par barre et un tres grand nombre de tours : Amazon ignore les nombres negatifs
+  return { type: "APL", version: "1.8", theme: "dark", settings: { idleTimeout: 60000 }, onMount: [{ type: "Parallel", commands: gestes }],
     mainTemplate: { parameters: ["payload"], items: [{ type: "Frame", width: "100vw", height: "100vh", backgroundColor: "#050505", items: [{ type: "Container", width: "100vw", height: "100vh", alignItems: "center", justifyContent: "center",
       items: photo ? [
         { type: "Image", source: photo, width: "100vw", height: "100vh", scale: "best-fit", align: "center", position: "absolute", top: "0dp", left: "0dp" },          // la photo reste telle quelle
-        { type: "Container", direction: "row", alignItems: "center", justifyContent: "center", width: "100vw", height: "130dp", position: "absolute", bottom: "12dp", left: "0dp", items: barres }] :
+        { type: "Container", direction: "row", alignItems: "center", justifyContent: "center", width: "100vw", height: "64dp", position: "absolute", bottom: "12dp", left: "0dp", items: barres }] :
         [{ type: "Container", direction: "row", alignItems: "center", height: "320dp", items: barres }] }] }] } };
 }
 
@@ -520,7 +522,7 @@ async function rafraichir(env, age) {
 }
 const MAISON = /temp[ée]rature|humid|degr[ée]|chaud|froid|chauff|capteur|mesure|maison|appart|salon|séjour|chambre|cuisine|bureau|entrée|lingerie|salle|cave|garage|grenier|terrasse|jardin|frigo|réfrig|cong[ée]l|ext[ée]rieur|int[ée]rieur|dehors|pièce|studio|étage|piscine/i;
 /** Questions dont la reponse change : HAL doit chercher, pas repondre de memoire. */
-const ACTU = /programmes?\b(?! de chauff)|télérama|télé (7|sept|star|loisirs|z)|(à|a) la télé|\bcinéma|au ciné|\bfilms?\b|concert|spectacle|grève|embouteillage|\btrafic\b|horaires?\b|\bmatch|\bscore|gagn[ée]|marqu[ée]|\bbut(s|eur|eurs)?\b|championnat|classement|\bligue\b|coupe d|résultats?\b|actualité|nouvelles|\binfos?\b|premier ministre|ministre|président|\bmaire\b|bourse|prix d|cours d|combien coûte|cette année|cette semaine|en ce moment au|qui est mort/i;
+const ACTU = /\binformations?\b|\bactus?\b|\bjournal\b|gros titres|programmes?\b(?! de chauff)|télérama|télé (7|sept|star|loisirs|z)|(à|a) la télé|\bcinéma|au ciné|\bfilms?\b|concert|spectacle|grève|embouteillage|\btrafic\b|horaires?\b|\bmatch|\bscore|gagn[ée]|marqu[ée]|\bbut(s|eur|eurs)?\b|championnat|classement|\bligue\b|coupe d|résultats?\b|actualité|nouvelles|\binfos?\b|premier ministre|ministre|président|\bmaire\b|bourse|prix d|cours d|combien coûte|cette année|cette semaine|en ce moment au|qui est mort/i;
 const actuelle = (phrase, avant) => !MAISON.test(phrase) && (ACTU.test(phrase) || (/^(et|qui|quand|combien|où)(?![a-zà-ÿ])/i.test(phrase) && avant.slice(-1).some(e => ACTU.test(e[0]))));
 /** Ne parle pas de la maison : HAL n'attend pas les capteurs plus d'un instant. */
 const ailleurs = (phrase, avant, env) => !/^(et|idem|pareil)(?![a-zà-ÿ])/i.test(phrase) && !MAISON.test(phrase) && !(env.SURNOMS || "").split(/[^\p{L}]+/u).some(x => x.length > 3 && phrase.toLowerCase().includes(x.toLowerCase()));
@@ -541,7 +543,7 @@ async function lireCapteurs(env) {
 // « fil » : une question. Claude repond sans reflexion prealable, 0,6 s au lieu de 4 ; pour un ordre, il garde sa reflexion.
 async function claude(consigne, env, depart, fil, temps) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST", signal: AbortSignal.timeout(Math.max(1000, 7000 - (Date.now() - depart))),
+    method: "POST", signal: AbortSignal.timeout(env.LONG ? 20000 : Math.max(1000, 7000 - (Date.now() - depart))),
     headers: { "x-api-key": (env.CLAUDE || "").trim(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: 1500, ...(fil ? { stream: true, ...(fil.reflechir ? {} : { thinking: { type: "disabled" } }) } : {}), ...(temps ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 1, user_location: { type: "approximate", country: env.PAYS || "FR", timezone: env.FUSEAU || "Europe/Paris" } }], ...(temps.force ? { tool_choice: { type: "tool", name: "web_search" } } : {}) } : {}), messages: [{ role: "user", content: consigne }] })
   });
@@ -658,10 +660,10 @@ function question(actions, fiches) {
   return t[0].toUpperCase() + t.slice(1) + ". Tu confirmes ?";
 }
 
-function consigne(phrase, avant, env, mesures, tab, style, ciel, lus) {
+function consigne(phrase, avant, env, mesures, tab, style, ciel, lus, chercher) {
   const l = tab.fiches.map((f, i) => (i + 1) + " = « " + f.dire + " » [" + permis(f).map(o => o === "mode" ? "mode : " + f.modes.map(m => m + "=" + nomMode(m, f)).join(", ") : !bouton(f) && JE[geste(o, f)] ? o + "=" + geste(o, f) : o).join(" ; ") + "]").join("\n");
   return (style ? "Tu es l'ordinateur d'une maison, dans l'esprit d'un ordinateur de bord des années 1960 : français soutenu et sobre, courtoisie froide, calme parfait, vouvoiement. Jamais d'exclamation, d'émotion ni de familiarité. Des phrases brèves. Ta réponse sera lue à voix haute.\n" : "Tu es Optimus, l'assistant vocal d'une maison. Tu tutoies. Ta réponse sera lue à voix haute par une enceinte.\n") +
-    (mesures && mesures.tard ? "Les mesures des capteurs n'ont pas été lues cette fois : si on t'en demande une, dis de répéter la question.\n" : mesures ? "Mesures des capteurs, à l'instant :\n" + mesures.capteurs.map(x => "- " + x).join("\n") + "\n" + (mesures.pannes.length ? "Illisibles pour l'instant : les capteurs " + mesures.pannes.join(" et ") + ".\n" : "") : "") +
+    (mesures && mesures.cache ? "" : mesures && mesures.tard ? "Les mesures des capteurs n'ont pas été lues cette fois : si on t'en demande une, dis de répéter la question.\n" : mesures ? "Mesures des capteurs, à l'instant :\n" + mesures.capteurs.map(x => "- " + x).join("\n") + "\n" + (mesures.pannes.length ? "Illisibles pour l'instant : les capteurs " + mesures.pannes.join(" et ") + ".\n" : "") : "") +
     (mesures ? "Nous sommes le " + new Date().toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: env.FUSEAU || "Europe/Paris" }) + ".\n" : "") +
     (ciel ? "Météo et prévisions, à ne pas confondre avec les capteurs de la maison :\n" + ciel + "\nSi on demande la météo, le temps, la pluie ou des prévisions, réponds avec ces prévisions seulement, en deux phrases courtes et naturelles : le ciel et les températures, puis la pluie ou le vent s'ils comptent. Sans lieu précisé, réponds pour le premier lieu, en le nommant. Pour la seule température ou humidité qu'il fait dehors, prends plutôt le capteur extérieur s'il y en a un.\n" : "") +
     (l ? "Appareils que tu peux commander, avec ce que la personne dit pour chacun :\n" + l + "\n" : "Aucun appareil n'est réglé : dis-le si on te demande une commande.\n") +
@@ -669,7 +671,7 @@ function consigne(phrase, avant, env, mesures, tab, style, ciel, lus) {
     (env.SURNOMS ? "Surnoms utilisés dans cette maison : " + env.SURNOMS + "\n" : "") +
     avant.map((e, i) => (i === avant.length - 1 ? "Juste avant" : "Plus tôt") + ", on t'a dit : « " + e[0] + " ». Tu as répondu : « " + e[1] + " ».\n").join("") +
     "On te dit maintenant : « " + phrase + " »\n" +
-    (mesures && env.WEB !== "non" && actuelle(phrase, avant) ? "La réponse a pu changer : cherche-la d'abord sur le web avec ton outil, en complétant la question avec l'échange précédent s'il le faut, puis réponds. Ne dis jamais qu'il faudrait vérifier, ni que tu n'as pas accès à l'information.\n" : "") +
+    (chercher ? "La réponse a pu changer : cherche-la d'abord sur le web avec ton outil, en complétant la question avec l'échange précédent s'il le faut, puis réponds. Ne dis jamais qu'il faudrait vérifier, ni que tu n'as pas accès à l'information.\n" : "") +
     "Réponds uniquement par ce JSON : {\"dire\":\"ta réponse\",\"actions\":[{\"appareil\":numéro,\"ordre\":\"on|off|dim|up|down|stop|mode|temp\",\"mode\":\"code du mode\",\"valeur\":nombre}]" + (style ? ",\"impossible\":false" : "") + "}\n" +
     (style ? "« impossible » vaut true seulement si une mesure ou un appareil de la maison manque ; jamais pour une question de culture générale, d'actualité ou de conversation, à laquelle tu réponds toujours. Dans ce cas, « dire » donne seulement la cause, en une phrase, sans t'excuser.\n" : "") +
     "Pour une question : « actions » reste vide et « dire » répond en français, directement, " + (style ? "en une seule phrase courte s'il n'y a qu'une mesure. S'il y en a plusieurs, des phrases complètes de quinze mots au plus, chacune pour deux pièces, comme : Il fait 19 degrés dans l'entrée et 18,5 degrés dans la cuisine. Chaque phrase a un verbe. Donne seulement la mesure demandée : pas l'humidité si on demande la température. Nomme le lieu une fois quand il change, n'oublie aucune pièce demandée, et rien d'autre : ni introduction, ni commentaire. Aucun" : "en deux phrases courtes au plus, sans liste ni") + " symbole, avec exactement les valeurs ci-dessus. " +
@@ -713,12 +715,13 @@ async function situer(nom, env) {
 function lieuCite(phrase, regles) {
   const m = /(?:^|\s)(?:à|a|au|aux|sur|pour|de|d'|en)\s*([a-zà-ÿ][a-zà-ÿ' -]{2,40})$/i.exec(phrase.replace(/\b(aujourd'hui|après[- ]demain|demain|ce (soir|matin|week[- ]end)|cet après[- ]midi|cette (nuit|semaine)|maintenant|la semaine prochaine|(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)( prochain)?|s'il (te|vous) plaît)\b/gi, " ").replace(/\s+/g, " ").trim());
   if (!m) return "";
-  const n = simple(m[1].replace(/^(la |le |les )?(météo|temps|pluie|vent|température)( à| de| sur)?/i, ""));
+  const nu = m[1].replace(/^(la |le |les )?(météo|temps|pluie|vent|température)(?![a-zà-ÿ])/i, "").trim().replace(/^((à|a|au|aux|sur|pour|de|du|en|dans|la ville de)\s+)+/i, "").trim(), n = simple(nu);
   if (n.length < 3 || /^(la |le |ma |notre )?(maison|dehors|exterieur|temps|semaine|journee|meteo|vent|pluie|neige|sortir|parapluie)/.test(n) || regles.some(x => simple(x).startsWith(n) || n.startsWith(simple(x)))) return "";
-  return m[1].trim();
+  return nu;
 }
 
 async function meteo(env, cite) {
+  if (cite && !await situer(cite, env).catch(() => null)) cite = "";          // ville introuvable : la meteo des lieux habituels
   const noms = cite ? [cite] : lieuxMeteo(env);
   if (!noms.length) return "";
   const cle = noms.join("|");
@@ -755,7 +758,7 @@ function visees(phrase, fiches) {
 }
 
 async function etats(phrase, fiches, env) {
-  const tous = visees(phrase, fiches), l = tous.slice(0, 20);
+  const tous = visees(phrase, fiches), tuyas = tous.filter(f => f.source !== "TELLDUS").slice(0, 20), l = tous.filter(f => f.source === "TELLDUS" || tuyas.includes(f));
   if (!l.length) return "";
   const clef = (env.TUYA || "").trim();
   const radio = l.some(f => f.source === "TELLDUS") && env.TELLDUS ? tenace("https://pa-api.telldus.com/oauth2/devices/list?supportedMethods=951", env.TELLDUS.trim()).then(j => new Map((j.device || []).map(d => [String(d.id), d]))).catch(() => null) : null;
@@ -789,24 +792,70 @@ async function etats(phrase, fiches, env) {
   return bonnes.join("\n") + (tous.length > l.length ? "\n(liste limitée à " + l.length + " appareils sur " + tous.length + " : dis-le)" : "");
 }
 
+/** De quoi parle la question ? Les mots suffisent quand un seul sujet est evident ; sinon Claude tranche, en une seconde et demie au plus. */
+const METEO_SURE = /m[ée]t[ée]o|quel temps (il )?(fait|fera|va)|pleuv|il pleut|\bpluie|prévisions? |parapluie|neiger|\borages?\b/i;
+async function sujet(phrase, avant, env) {
+  const maison = !ailleurs(phrase, avant, env) || ETAT.test(phrase), actu = ACTU.test(phrase), ciel = METEO_SURE.test(phrase);
+  if (maison + actu + ciel === 1 && !/^(et|idem|pareil)(?![a-zà-ÿ])/i.test(phrase)) return { nom: ciel ? "meteo" : actu ? "actualite" : "maison" };
+  try {
+    const d = avant.slice(-1)[0];
+    const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: AbortSignal.timeout(1500), headers: { "x-api-key": (env.CLAUDE || "").trim(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: 60, thinking: { type: "disabled" }, messages: [{ role: "user", content: "Classe une phrase dite à un assistant vocal de maison. " + (d ? "Echange précédent : « " + d[0] + " » → « " + String(d[1]).slice(0, 200) + " ». " : "") + "Phrase : « " + phrase + " ».\nSujets :\n- maison : capteurs, températures des pièces, radiateurs, volets, lampes, alarme, ou un résumé sans autre précision\n- meteo : temps qu'il fait ou fera, pluie, vent\n- actualite : tout ce qui change et demande une recherche sur le web : nouvelles, sport, programme télé, cinéma, prix, horaires, qui occupe un poste\n- conversation : bavardage, culture générale, calcul, conseil, question sur l'assistant\nRéponds par ce JSON seul : {\"sujet\":\"maison|meteo|actualite|conversation\",\"ville\":\"ville demandée pour la météo, sinon vide\"}" }] }) });
+    if (!r.ok) return { nom: "" };
+    const x = ((await r.json()).content || []).map(y => y.text || "").join(""), o = JSON.parse(x.slice(x.indexOf("{"), x.lastIndexOf("}") + 1));
+    return /^(maison|meteo|actualite|conversation)$/.test(o.sujet) ? { nom: o.sujet, ville: String(o.ville || "").slice(0, 40), devine: true } : { nom: "" };
+  } catch (e) { return { nom: "" }; }
+}
+const RESUME = /r[ée]sum|bilan|fais le point|faire le point|quoi de neuf/i;
+
+/** Le resume de la maison est calcule ici, sans Claude : les chiffres sont justes, et les refrigerateurs ne comptent pas. */
+function resumer(mesures, lus, surnoms) {
+  // « Villa Bleue Bureau », « Villa Bleue Salon » : les mots communs du debut donnent le lieu ; « Continental = Cannes » donne son nom courant
+  const sans = mesures.capteurs.filter(x => !/\(lieu : /.test(x)).map(x => x.split(" : ")[0].replace(/[.,]/g, " ").split(/\s+/).filter(Boolean));
+  let n0 = 0; while (sans.length > 1 && sans.every(x => x.length > n0 + 1 && x[n0] === sans[0][n0])) n0++;
+  const commun = n0 ? sans[0].slice(0, n0).join(" ") : "", alias = new Map(surnoms.split(/[,;\n]/).map(x => x.split("=").map(y => y.trim())).filter(x => x[0] && x[1]).map(x => [simple(x[0]), x[1]]));
+  const lieux = new Map(), sec = x => x.replace(/^- /, "").split(" : ")[0];
+  for (const x of mesures.capteurs) {
+    const v = /température (-?[\d,]+) degrés/.exec(x);
+    if (!v || /frigo|réfrig|refrig|cong[ée]l|mesure ancienne/i.test(x)) continue;
+    const dehors = /ext[ée]rieur|dehors/i.test(x), l = (/\(lieu : ([^)]+)\)/.exec(x) || [])[1] || commun, k = lieux.get(l) || { dedans: [], dehors: [] };
+    k[dehors ? "dehors" : "dedans"].push(Number(v[1].replace(",", "."))); lieux.set(l, k);
+  }
+  const p = [...lieux].map(([l, k]) => {
+    const a = Math.min(...k.dedans), b = Math.max(...k.dedans), ou = l ? "A " + (alias.get(simple(l)) || l) + ", il fait " : "Il fait ", d = k.dehors.length ? nombre(k.dehors[0]) + " degrés" : "";
+    if (!k.dedans.length) return ou + d + " dehors.";
+    return ou + (nombre(a) === nombre(b) ? nombre(a) + " degrés" : "entre " + nombre(a) + " degrés et " + nombre(b) + " degrés") + "." + (d ? " Dehors, il fait " + d + "." : "");
+  });
+  const oui = ((/Appareils concernés : \d+\.\n((?:- [^\n]*\n)*)/.exec(lus + "\n") || [])[1] || "").split("\n").filter(Boolean), n = oui.length, gel = oui.filter(x => /hors gel/i.test(x)).length;
+  if (lus) p.push(!n ? "Aucun appareil n'est allumé." : (n === 1 ? "Un appareil est allumé" : n + " appareils sont allumés") + (n <= 3 ? " : " + oui.map(sec).join(", ") : "") + (gel === n ? (n === 1 ? ", en hors gel" : ", tous en hors gel") : gel ? ", dont " + gel + " en hors gel" : "") + ".");
+  if (mesures.pannes.length) p.push("Je n'ai pas pu lire " + mesures.pannes.join(" et ") + ".");
+  return p.join(" ");
+}
+
 async function comprendre(phrase, avant, env, depart, ordre, style, temps, fil) {
-  const suite = /^(et|idem|pareil)(?![a-zà-ÿ])/i.test(phrase) || phrase.length < 16, parle = !ordre && !ACTU.test(phrase) && PARLE_METEO.test([...(suite ? avant.slice(-1).map(e => e[0]) : []), phrase].join(" ")), regles = lieuxMeteo(env);
-  const vite = !ordre && ailleurs(phrase, avant, env), chrono = nom => x => { temps[nom] = Date.now() - depart; return x; };
-  const [tab, mesures, ciel] = await Promise.all([tableau(env), ordre ? null : vite ? auPlus(capteurs(env), 400, { capteurs: [], pannes: [], tard: true }) : capteurs(env), parle ? auPlus(meteo(env, lieuCite(phrase, regles)).catch(e => { console.log(e.message); return ""; }), 3000, "").then(chrono("meteo")) : ""]);
+  const theme = ordre ? { nom: "" } : await sujet(phrase, avant, env);
+  if (theme.devine) temps.sujet = Date.now() - depart;
+  if (theme.nom === "maison" && RESUME.test(phrase) && !MAISON.test(phrase)) return { dire: "Tu veux le résumé de la maison ?", propose: "résumé de la maison" };
+  const suite = /^(et|idem|pareil)(?![a-zà-ÿ])/i.test(phrase) || phrase.length < 16, parle = !ordre && !ACTU.test(phrase) && PARLE_METEO.test([...(suite ? avant.slice(-1).map(e => e[0]) : []), phrase].join(" ")), regles = lieuxMeteo(env), voirCiel = theme.nom === "meteo" || (parle && (!theme.devine || !theme.nom)), dansUneVille = theme.devine && theme.ville && !regles.some(x => simple(x).startsWith(simple(theme.ville)) || simple(theme.ville).startsWith(simple(x))) ? theme.ville : lieuCite(phrase, regles);
+  const vite = !ordre && (theme.devine ? theme.nom !== "maison" : ailleurs(phrase, avant, env)), chrono = nom => x => { temps[nom] = Date.now() - depart; return x; };
+  const [tab, mesures, ciel] = await Promise.all([tableau(env), ordre ? null : vite ? auPlus(capteurs(env), 400, { capteurs: [], pannes: [], tard: true }) : capteurs(env), voirCiel ? auPlus(meteo(env, dansUneVille).catch(e => { console.log(e.message); return ""; }), 3000, "").then(chrono("meteo")) : ""]);
   temps.capteurs = Date.now() - depart;
   // « l'etat du radiateur », puis « et celui du couloir »
-  const d1 = (avant.slice(-1)[0] || [""])[0], demandeEtat = !ordre && !ciel && (ETAT.test(phrase) || (/^(et|celui|celle|le|la|les)(?![a-zà-ÿ])/i.test(phrase) && ETAT.test(d1)));
-  const lus = demandeEtat && tab.fiches.length ? await auPlus(etats(ETAT.test(phrase) || motsDe(phrase).length > 1 ? phrase : d1.split(" ").slice(0, 4).join(" ") + " " + phrase, tab.fiches, env).catch(() => ""), 3000, "") : "";
+  const d1 = (avant.slice(-1)[0] || [""])[0], resume = theme.nom === "maison" && RESUME.test(phrase), demandeEtat = !ordre && !ciel && (resume || ETAT.test(phrase) || (/^(et|celui|celle|le|la|les)(?![a-zà-ÿ])/i.test(phrase) && ETAT.test(d1)));
+  const lus = demandeEtat && tab.fiches.length ? await auPlus(etats(resume ? "les appareils allumés" : ETAT.test(phrase) || motsDe(phrase).length > 1 ? phrase : d1.split(" ").slice(0, 4).join(" ") + " " + phrase, tab.fiches, env).catch(() => ""), 3000, "") : "";
   if (demandeEtat) temps.etats = Date.now() - depart - temps.capteurs;
+  if (resume && mesures && !mesures.tard) { const x = resumer(mesures, lus, env.SURNOMS || ""); if (x) return { dire: x }; }
   if (ordre && !tab.envoye) return { dire: "Je n'ai pas encore ton tableau d'appareils. Envoie-le depuis l'appli du lapin, onglet Maison.", rate: true };
   if (mesures && !mesures.tard && !mesures.capteurs.length && !tab.fiches.length && !ciel && /temp[ée]rature|humidit|capteur|degr[ée]|chaud|froid/i.test(phrase)) return { dire: mesures.pannes.length ? "Je n'arrive pas à lire les capteurs " + mesures.pannes.join(" et ") + "." : "Je n'ai trouvé aucun capteur. Vérifie les clefs dans Cloudflare.", rate: true };
   // « dehors » : seuls les capteurs exterieurs sont montres a Claude
   const dehors = mesures && /\bdehors\b|ext[ée]rieur/i.test(phrase) && !/int[ée]rieur|maison|partout|toutes?/i.test(phrase) ? mesures.capteurs.filter(x => /ext[ée]rieur|dehors/i.test(x)) : [];
-  const vues = dehors.length ? { ...mesures, capteurs: dehors } : mesures;
-  temps.force = !ordre && env.WEB !== "non" && actuelle(phrase, avant) ? 1 : 0;
-  let brut = await claude(consigne(phrase, avant, env, vues, tab, style, ciel, lus), env, depart, fil, !ordre && env.WEB !== "non" ? temps : null);
+  // actualites ou bavardage : les capteurs ne sont pas montres, sinon Claude les glisse dans la reponse
+  const vues = mesures && (theme.nom === "actualite" || theme.nom === "conversation") && ailleurs(phrase, avant, env) ? { capteurs: [], pannes: [], cache: true } : dehors.length ? { ...mesures, capteurs: dehors } : mesures;
+  const chercher = !ordre && env.WEB !== "non" && (theme.nom === "actualite" || (theme.nom === "meteo" && !ciel) || (!theme.nom && actuelle(phrase, avant)));
+  temps.force = chercher ? 1 : 0;
+  let brut = await claude(consigne(phrase, avant, env, vues, tab, style, ciel, lus, chercher), env, depart, fil, !ordre && env.WEB !== "non" ? temps : null);
   // « Je consulte le programme… » sans avoir rien cherche : on recommence en imposant la recherche
-  if (!ordre && env.WEB !== "non" && !temps.web && /"dire"\s*:\s*"(Un instant|Je (vais |)(consult|cherch|v[ée]rifi|regard|recherch))/i.test(brut)) { temps.force = 1; brut = await claude(consigne(phrase, avant, env, vues, tab, style, ciel, lus), env, depart, fil, !ordre && env.WEB !== "non" ? temps : null); }
+  if (!ordre && env.WEB !== "non" && !temps.web && theme.nom !== "maison" && /"dire"\s*:\s*"(Un instant|Je (vais |)(consult|cherch|v[ée]rifi|regard|recherch)|Je ne (dispose|peux pas (acc|consult|v[ée]rif|cherch))|Je n'ai pas (acc|de donn|d'info))|patienter/i.test(brut)) { temps.force = 1; brut = await claude(consigne(phrase, avant, env, vues, tab, style, ciel, lus, chercher), env, depart, fil, !ordre && env.WEB !== "non" ? temps : null); }
   delete temps.force;
   temps.claude = Date.now() - depart - temps.capteurs;
   let o;
@@ -953,7 +1002,18 @@ export default {
     const att = (a.session || {}).attributes || {}, avant = (att.avant || []).slice(-5);
     const dire = (t, plus, ouvert, m) => rendre({ texte: t, ouvert, attributs: { avant, ...plus }, ...m }, c);
     if (nom === "AMAZON.YesIntent" && !att.attente && Array.isArray(att.suite)) return dire(att.suite.slice(0, 40).map(String).join(" "), {}, true, { partie: true, reprise: true });
-    if (nom === "AMAZON.YesIntent") {
+    // « oui » apres « Ma reponse est presque prete », ou apres une proposition
+    let relire = "";
+    const finir = (p, q) => dire(p.dire, { avant: [...avant, [q, p.dire]], ...(p.propose ? { propose: p.propose } : {}), ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true, { dave: p.rate, seul: p.seul, partie: !p.actions, relance: style && p.actions ? "Rien n'a été fait." : undefined });
+    if (nom === "AMAZON.YesIntent" && !att.attente && (att.tard || att.propose)) {
+      relire = String(att.propose || att.tard.phrase || "").slice(0, 300);
+      if (att.tard) {
+        const id = String(att.tard.id), p = tardives.has(id) ? await auPlus(tardives.get(id), 5000, null) : env.TABLEAU ? await env.TABLEAU.get("tard:" + id, "json") : null;
+        if (p && p.dire) return finir(p, relire);
+      }
+    }
+    if (nom === "AMAZON.NoIntent" && !att.attente && (att.tard || att.propose)) return dire("D'accord.", {}, true);
+    if (nom === "AMAZON.YesIntent" && !relire) {
       const x = att.attente;
       if (!x || !Array.isArray(x.actions) || Date.now() - x.quand > 60000) return dire("Il n'y a rien à confirmer.", {}, true);
       if (x.alarme && !x.deuxieme) return dire("Attention, c'est l'alarme. " + x.texte.replace(/Tu confirmes \?$/, "Tu confirmes une deuxième fois ?"), { attente: { ...x, deuxieme: true, quand: Date.now() } }, true, style ? { relance: "Rien n'a été fait." } : {});
@@ -966,8 +1026,8 @@ export default {
     const FIXES = { FixeMeteo: "quelle est la météo", FixeDemain: "quelle est la météo de demain", FixePluie: "va-t-il pleuvoir", FixeHeure: "quelle heure est-il", FixeJour: "quel jour sommes-nous", FixeExterieur: "la température extérieure" };
     const DEBUTS = { QuestionTemps: "quel temps", QuestionQui: "qui", QuestionPourquoi: "pourquoi", QuestionComment: "comment", QuestionQuand: "quand", QuestionOu: "où", QuestionQue: "qu'est-ce que", QuestionVatil: "va-t-il", QuestionFautil: "faut-il", QuestionRaconte: "parle-moi", QuestionDonne: "donne", MesureTemperature: "température", MesureExterieur: "température extérieure", MesureHumidite: "humidité" };
     const verbe = nom.startsWith("Ordre") ? VERBES[nom.slice(5)] : null, commande = !!verbe || Object.values(VERBES).some(x => mots.startsWith(x + " "));
-    if (nom === "DemandeIntent" || nom === "Conversation" || verbe || FIXES[nom] || DEBUTS[nom]) {
-      const v = libre || lu("phrase"), phrase = FIXES[nom] || (v && (verbe || DEBUTS[nom]) ? (verbe || DEBUTS[nom]) + " " + v : v);
+    if (relire || nom === "DemandeIntent" || nom === "Conversation" || verbe || FIXES[nom] || DEBUTS[nom]) {
+      const v = libre || lu("phrase"), phrase = relire || FIXES[nom] || (v && (verbe || DEBUTS[nom]) ? (verbe || DEBUTS[nom]) + " " + v : v);
       if (!phrase) noter(nom, "(phrase vide)", "désolé");
       if (!phrase) return dire("Je n'ai rien entendu. Répète ?", {}, true, { dave: true, seul: true });
       const fil = hal && !commande ? x => auFil(x, c) : null;
@@ -975,10 +1035,25 @@ export default {
       if (fil) fil.cherche = () => { if (!c.patience) c.patience = patienter(c); };
       if (!commande) fond(rafraichir(env, 60000).catch(() => {}));
       let p;
-      try { p = await comprendre(phrase, avant, env, depart, commande, style, c.temps, fil); } catch (e) { console.log("Echec : " + e.message); p = { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie.", rate: true }; }
+      const secours = e => { console.log("Echec : " + e.message); return { dire: /^(La clef Claude|Claude ne)/.test(e.message) ? e.message : "C'est trop long, réessaie.", rate: true }; };
+      if (commande || !hal) { try { p = await comprendre(phrase, avant, env, depart, commande, style, c.temps, fil); } catch (e) { p = secours(e); } }
+      else {
+        // Alexa coupe a 8 secondes : passe 5,8 s, HAL parle, et la reponse finit de se preparer pendant ce temps
+        const id = String(Date.now()) + Math.floor(Math.random() * 1000), travail = comprendre(phrase, avant, { ...env, LONG: true }, depart, false, style, c.temps, fil).catch(secours);
+        p = await auPlus(travail, Math.max(500, ASSEZ - (Date.now() - depart)), null);
+        if (!p) {
+          tardives.set(id, travail); if (tardives.size > 20) tardives.delete(tardives.keys().next().value);
+          fond(travail.then(async x => {
+            noter(nom, phrase, "(en deux temps) " + x.dire);
+            if (env.TABLEAU) await env.TABLEAU.put("tard:" + id, JSON.stringify(x), { expirationTtl: 300 });
+            await Promise.allSettled(phrases(x.dire).slice(0, 8).map(y => prevoir(y, c).p));
+          }).catch(() => {}));
+          return dire("Ma réponse est presque prête. Tu veux l'entendre ?", { tard: { id, phrase } }, true, { son: "attente" });
+        }
+      }
       console.log("Entendu : " + phrase + " | Réponse : " + p.dire + " | " + (Date.now() - depart) + " ms");
       noter(nom, phrase, (p.rate ? "désolé : " : "") + p.dire);
-      return dire(p.dire, { avant: [...avant, [phrase, p.dire]], ...(p.actions ? { attente: { actions: p.actions, alarme: p.alarme, texte: p.dire, quand: Date.now() } } : {}) }, true, { dave: p.rate, seul: p.seul, partie: !p.actions, relance: style && p.actions ? "Rien n'a été fait." : undefined });
+      return finir(p, phrase);
     }
     if (nom === "AMAZON.StopIntent" || nom === "AMAZON.CancelIntent" || nom === "AMAZON.NavigateHomeIntent" || nom === "Conge") { const q = (env.PRENOM || "").trim(); return rendre({ texte: style ? "Très bien" + (q ? " " + q : "") + ". Je me mets en veille." : "Au revoir." }, c); }
     if (nom === "AMAZON.HelpIntent") return rendre({ texte: "Dis par exemple : donne-moi la température du salon.", ouvert: true }, c);
