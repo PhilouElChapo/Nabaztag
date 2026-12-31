@@ -70,27 +70,72 @@ const octets = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const url64 = t => b64(new TextEncoder().encode(t)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 async function sceau(texte, env) {
   const c = await crypto.subtle.importKey("raw", new TextEncoder().encode((env.CODE || "").trim()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return [...new Uint8Array(await crypto.subtle.sign("HMAC", c, new TextEncoder().encode("son1|" + voixHal(env) + "|" + texte)))].slice(0, 16).map(x => x.toString(16).padStart(2, "0")).join("");
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", c, new TextEncoder().encode("son1|" + voixHal(env) + "|" + (env.CONSIGNE_VOIX ? env.CONSIGNE_VOIX + "|" : "") + texte)))].slice(0, 16).map(x => x.toString(16).padStart(2, "0")).join("");
 }
 const voixHal = env => (env.VOIX_GEMINI || "Charon").trim();
 const garder = (k, v) => { memoire.set(k, v); if (memoire.size > 24) memoire.delete(memoire.keys().next().value); return v; };
+
+/** L'APPEL A GEMINI : la phrase, la voix, et une consigne de style facultative (sans reglage choisi sur la page d'essai, Optimus n'en donne pas). */
+async function demanderVoix(texte, env, voixChoisie, consigneStyle, attente) {
+  const contenu = { type: "text", text: texte, ...(consigneStyle ? { annotations: [{ type: "speech_metadata", style: consigneStyle }] } : {}) };
+  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST", signal: AbortSignal.timeout(attente || 9000), headers: { "x-goog-api-key": (env.GEMINI || "").trim(), "content-type": "application/json" },
+    body: JSON.stringify({ model: env.MODELE_VOIX || "gemini-3.8-flash-tts", input: [{ type: "user_input", content: [contenu] }], response_format: { type: "audio" }, generation_config: { speech_config: [{ voice: voixChoisie }] } })
+  });
+  const o = await r.arrayBuffer();
+  if (!r.ok || o.byteLength < 5000) throw new Error("Gemini : erreur " + r.status + " " + new TextDecoder().decode(o.slice(0, 200)));
+  return o;
+}
 
 /** Demande la phrase a Gemini et garde sa reponse telle quelle. */
 async function fabriquer(texte, k, env, pret) {
   for (let i = 0; ; i++) {
     try {
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-        method: "POST", signal: AbortSignal.timeout(9000), headers: { "x-goog-api-key": (env.GEMINI || "").trim(), "content-type": "application/json" },
-        body: JSON.stringify({ model: env.MODELE_VOIX || "gemini-3.8-flash-tts", input: [{ type: "user_input", content: [{ type: "text", text: texte }] }], response_format: { type: "audio" }, generation_config: { speech_config: [{ voice: voixHal(env) }] } })
-      });
-      const o = await r.arrayBuffer();
-      if (!r.ok || o.byteLength < 5000) throw new Error("Gemini : erreur " + r.status + " " + new TextDecoder().decode(o.slice(0, 200)));
+      const o = await demanderVoix(texte, env, voixHal(env), env.CONSIGNE_VOIX || undefined);
       garder(k, o);
       if (pret) pret(k);
       if (env.TABLEAU) await env.TABLEAU.put("son:" + k, o, { expirationTtl: COURANTE(texte) ? 2592000 : 3600 });
       return o;
     } catch (e) { if (i >= 1 || /erreur 4/.test(e.message)) throw e; }
   }
+}
+
+/** La page d'essai de voix, a l'adresse d'Optimus suivie de /voix : memes voix, meme appel et meme traitement que dans Alexa. */
+const PAGE = "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex\"><title>Essai de voix</title><style>\n:root{color-scheme:light dark;--f:#f4f6f8;--c:#fff;--t:#17212b;--d:#5b6875;--l:#d5dce3;--a:#0b6b8a}@media(prefers-color-scheme:dark){:root{--f:#0f1418;--c:#182026;--t:#e6ecf1;--d:#9aa8b4;--l:#2c3841;--a:#5cc3e4}}\n*{box-sizing:border-box}body{margin:0;background:var(--f);color:var(--t);font:16px/1.5 system-ui,sans-serif}main{max-width:720px;margin:auto;padding:20px 16px 60px}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 8px}p{color:var(--d);margin:0 0 16px}\nlabel{display:block;font-weight:600;margin:14px 0 4px}textarea,input[type=text]{width:100%;font:inherit;color:inherit;background:var(--c);border:1px solid var(--l);border-radius:8px;padding:10px}textarea{min-height:84px;resize:vertical}\n.r{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 24px}.r label{display:flex;justify-content:space-between}.r output{font-weight:400;color:var(--d)}input[type=range]{width:100%;accent-color:var(--a)}\nbutton{font:inherit;font-weight:600;border-radius:8px;border:1px solid var(--a);padding:10px 16px;background:transparent;color:var(--a);cursor:pointer}button.p{background:var(--a);color:var(--f)}button:disabled{opacity:.5}.b{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}\n#m{min-height:24px;margin-top:12px}article{background:var(--c);border:1px solid var(--l);border-radius:10px;padding:12px;margin-bottom:12px}article p{margin:0 0 8px;color:var(--t);overflow-wrap:anywhere}article small{display:block;color:var(--d);overflow-wrap:anywhere;margin-bottom:8px}audio{width:100%}details{margin-top:24px;border-top:1px solid var(--l);padding-top:14px}summary{font-weight:600;cursor:pointer;margin-bottom:8px}article .b{margin-top:8px}article button{padding:6px 12px;font-size:14px}</style></head><body><main><h1>Essai de voix</h1><p>Même voix et même traitement du son que dans Alexa. Rien ne change dans Alexa tant que tu ne touches pas « Utiliser dans Alexa ».</p><p id=\"e\"></p><label for=\"t\">Phrase</label><textarea id=\"t\" maxlength=\"400\">Je suis désolé, Dave. &lt;short pause&gt; J'ai bien peur de ne pas pouvoir faire ça.</textarea><label for=\"s\">Prompt de style : comment dire la phrase (facultatif)</label><textarea id=\"s\" maxlength=\"800\">Un ordinateur intelligent et omniscient qui parle calmement, sans émotion apparente, avec une précision parfaite. Ton égal, courtois et distant.</textarea><label for=\"v\">Numéro de la voix</label><input type=\"text\" id=\"v\" value=\"%VOIX%\" spellcheck=\"false\"><div class=\"r\"><div><label for=\"x\">Vitesse <output></output></label><input type=\"range\" id=\"x\" min=\"0.88\" max=\"1\" step=\"0.01\" value=\"0.96\"></div><div><label for=\"g\">Coupe-bas <output></output></label><input type=\"range\" id=\"g\" min=\"60\" max=\"300\" step=\"10\" value=\"170\" data-u=\" Hz\"></div><div><label for=\"a\">Coupe-haut <output></output></label><input type=\"range\" id=\"a\" min=\"3000\" max=\"7500\" step=\"100\" value=\"4400\" data-u=\" Hz\"></div><div><label for=\"p\">Présence <output></output></label><input type=\"range\" id=\"p\" min=\"-3\" max=\"6\" step=\"0.5\" value=\"2\" data-u=\" dB\"></div></div><div class=\"b\"><button class=\"p\" id=\"go\">Ecouter</button><button id=\"z\">Réglages d'origine</button></div><div id=\"m\" role=\"status\"></div><details><summary>Prompt de la voix : en créer une nouvelle</summary><p>Décris le timbre, l'âge, la diction. La nouvelle voix s'ajoute à ton compte Gemini ; l'actuelle n'est pas effacée.</p><label for=\"q\">Description</label><textarea id=\"q\" maxlength=\"1500\">Voix masculine française distinguée, la cinquantaine, diction théâtrale et aristocratique des années 1960. Timbre médium, sec et posé, articulation impeccable, liaisons soignées. Débit calme et maîtrisé, courtoisie froide et légèrement distante, aucune emphase émotionnelle, chute de phrase nette et polie. Prise de son studio très sèche, sans souffle.</textarea><div class=\"b\"><button id=\"w\">Créer cette voix</button></div></details><h2>Mes essais</h2><div id=\"l\"><p>Le plus récent s'affichera ici.</p></div></main><script>\nconst $=i=>document.getElementById(i),C=[\"t\",\"s\",\"v\",\"x\",\"g\",\"a\",\"p\"],O=Object.fromEntries(C.map(i=>[i,$(i).value]));let n=0;\nconst aff=()=>document.querySelectorAll(\"input[type=range]\").forEach(e=>{e.previousElementSibling.querySelector(\"output\").textContent=e.value.replace(\".\",\",\")+(e.dataset.u||\"\")});\ndocument.querySelectorAll(\"input[type=range]\").forEach(e=>e.oninput=aff);aff();$(\"z\").onclick=()=>{[\"v\",\"x\",\"g\",\"a\",\"p\"].forEach(i=>$(i).value=O[i]);aff()};\nconst B=location.pathname.replace(/voix\\/?$/,\"\");async function regler(d,y){y.disabled=true;try{const r=await fetch(B+\"reglage\",{method:\"POST\",body:JSON.stringify(d)});const x=await r.text();if(!r.ok)throw new Error(x);$(\"m\").textContent=x;etat(d.origine?null:d)}catch(x){$(\"m\").textContent=\"Echec : \"+x.message}y.disabled=false;scrollTo({top:0,behavior:\"smooth\"})}\nfunction etat(d){const e=$(\"e\");e.textContent=d?\"Alexa utilise ton réglage : \"+(d.consigne?\"« \"+d.consigne+\" »\":\"sans prompt de style\")+\", voix \"+d.voix+\". \":\"Alexa utilise la voix d'origine.\";if(d){const y=document.createElement(\"button\");y.textContent=\"Revenir à l'origine\";y.onclick=()=>regler({origine:true},y);e.append(y)}}etat(%REGLAGE%);\n$(\"w\").onclick=async()=>{const y=$(\"w\");y.disabled=true;$(\"m\").textContent=\"Création de la voix…\";try{const r=await fetch(B+\"creer\",{method:\"POST\",body:JSON.stringify({description:$(\"q\").value})});const x=await r.text();if(!r.ok)throw new Error(x);$(\"v\").value=x;$(\"m\").textContent=\"Voix créée : \"+x+\". Touche « Ecouter ».\"}catch(x){$(\"m\").textContent=\"Echec : \"+x.message}y.disabled=false;$(\"m\").scrollIntoView({block:\"center\"})};\n$(\"go\").onclick=async()=>{const e=Object.fromEntries(C.map(i=>[i,$(i).value]));if(!e.t.trim()){$(\"m\").textContent=\"Ecris d'abord une phrase.\";return}$(\"go\").disabled=true;$(\"m\").textContent=\"Gemini prépare la voix…\";const d=Date.now();\ntry{const r=await fetch(location.pathname.replace(/voix\\/?$/,\"essai\"),{method:\"POST\",body:JSON.stringify({texte:e.t,consigne:e.s,voix:e.v,vitesse:+e.x,bas:+e.g,haut:+e.a,bosse:+e.p})});if(!r.ok)throw new Error((await r.text()).slice(0,300));\nconst u=URL.createObjectURL(await r.blob()),k=document.createElement(\"article\"),q=(b,x)=>{const y=document.createElement(b);if(x)y.textContent=x;k.append(y);return y},R=\"Vitesse \"+e.x+\" | coupe-bas \"+e.g+\" | coupe-haut \"+e.a+\" | présence \"+e.p+\" dB | voix \"+e.v;\nq(\"p\",\"Essai \"+ ++n+\" : \"+e.t);q(\"small\",(e.s?\"Consigne : \"+e.s+\" \":\"Sans consigne. \")+R);const a=q(\"audio\");a.controls=true;a.src=u;const b=q(\"div\");b.className=\"b\";\nconst bt=(x,f)=>{const y=document.createElement(\"button\");y.textContent=x;y.onclick=()=>f(y);b.append(y)};bt(\"Reprendre ces réglages\",()=>{C.forEach(i=>$(i).value=e[i]);aff();scrollTo({top:0,behavior:\"smooth\"})});bt(\"Utiliser dans Alexa\",y=>regler({voix:e.v,consigne:e.s,vitesse:+e.x,bas:+e.g,haut:+e.a,bosse:+e.p},y));bt(\"Copier les réglages\",async y=>{try{await navigator.clipboard.writeText(\"Phrase : \"+e.t+\"\\nConsigne : \"+(e.s||\"aucune\")+\"\\n\"+R);y.textContent=\"Copié\"}catch{y.textContent=\"Copie impossible\"}});bt(\"Télécharger\",()=>{const h=document.createElement(\"a\");h.href=u;h.download=\"Essai voix \"+n+\".wav\";h.click()});\nif(n===1)$(\"l\").textContent=\"\";$(\"l\").prepend(k);$(\"m\").textContent=\"Prêt en \"+((Date.now()-d)/1000).toFixed(1).replace(\".\",\",\")+\" s.\";a.play().catch(()=>{})}catch(x){$(\"m\").textContent=\"Echec : \"+x.message}$(\"go\").disabled=false};<\/script></body></html>\n";
+
+/** Le reglage choisi sur la page d'essai, garde dans TABLEAU ; sans lui, la voix d'origine. */
+const reglage = async env => { try { const x = env.TABLEAU && await env.TABLEAU.get("reglage-voix", "json"); return x && typeof x === "object" ? x : null; } catch (e) { return null; } };
+const avecReglage = (env, x) => x ? { ...env, VOIX_GEMINI: x.voix || env.VOIX_GEMINI, CONSIGNE_VOIX: x.consigne || "", SON: { vitesse: x.vitesse, bas: x.bas, haut: x.haut, bosse: x.bosse } } : env;
+const borne = (x, d, min, max) => Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : d;
+const filtres = a => ({ vitesse: borne(a.vitesse, 0.96, 0.85, 1), bas: borne(a.bas, 170, 40, 400), haut: borne(a.haut, 4400, 2500, 7500), bosse: borne(a.bosse, 2, -6, 8) });
+
+async function regler(a, env) {
+  if (!env.TABLEAU) return new Response("Il manque TABLEAU dans Cloudflare.", { status: 503 });
+  if (a.origine) { await env.TABLEAU.put("reglage-voix", "null"); return new Response("Alexa reprend la voix d'origine, d'ici une minute."); }
+  const v = String(a.voix || "").trim();
+  if (!/^[\w-]{2,80}$/.test(v)) return new Response("Numéro de voix illisible.", { status: 400 });
+  await env.TABLEAU.put("reglage-voix", JSON.stringify({ voix: v, consigne: String(a.consigne || "").trim().slice(0, 800), ...filtres(a) }));
+  return new Response("C'est réglé : Alexa utilisera cette voix pour ses réponses, d'ici une minute.");
+}
+
+async function creer(a, env) {
+  const d = String(a.description || "").trim().slice(0, 1500);
+  if (d.length < 20) return new Response("La description est trop courte.", { status: 400 });
+  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/voices", { method: "POST", signal: AbortSignal.timeout(60000), headers: { "x-goog-api-key": (env.GEMINI || "").trim(), "content-type": "application/json" },
+    body: JSON.stringify({ store: true, voice: { model: env.MODELE_VOIX || "gemini-3.8-flash-tts", type: "prompted", display_name: "Optimus " + new Date().toISOString().slice(0, 16).replace("T", " "), gender: "male", language_code: "fr-FR", prompted: { input: d } } }) });
+  const x = await r.text(), id = (x.match(/voice_[A-Za-z0-9_-]+/) || [])[0];
+  return r.ok && id ? new Response(id) : new Response("Gemini : erreur " + r.status + " " + x.slice(0, 200), { status: 502 });
+}
+
+async function essayer(a, env) {
+  const texte = String(a.texte || "").trim().slice(0, 400);
+  if (!texte) return new Response("Il manque la phrase.", { status: 400 });
+  if (!(env.GEMINI || "").trim()) return new Response("Il manque GEMINI dans Cloudflare.", { status: 503 });
+  try {
+    const o = await demanderVoix(enLettres(texte), env, String(a.voix || "").trim() || voixHal(env), String(a.consigne || "").trim().slice(0, 800), 25000);
+    const s = adoucir(ouvrir(o), filtres(a));
+    return new Response(wav(s), { headers: { "Content-Type": "audio/wav", "Cache-Control": "no-store" } });
+  } catch (e) { return new Response(e.message, { status: 502 }); }
 }
 
 async function son(texte, env, cherche, pret) {
@@ -131,26 +176,27 @@ function sortir(x, i, f, r, g0, g1) {
 }
 
 /** Coupe les blancs, met au niveau, ralentit de 4 % sans changer la hauteur, puis filtre comme un haut-parleur de cabine. */
-function adoucir(s) {
+function adoucir(s, o = {}) {
+  const plus = 1 / (o.vitesse || 0.96) - 1;
   const n0 = s.length; let a = 0, b = n0 - 1;
   while (a < b && s[a] < 200 && s[a] > -200) a++;
   while (b > a && s[b] < 200 && s[b] > -200) b--;
   a = Math.max(0, a - 1280); b = Math.min(n0, b + 1920);
   let e = 0, m = 0;
   for (let i = a; i + 320 <= b; i += 320) { const x = energie(s, i, i + 320) / 320; if (x > 160000) { e += x; m++; } }
-  const n = b - a, x = new Float32Array(Math.ceil(n * 1.06) + 400);
+  const n = b - a, x = new Float32Array(Math.ceil(n * (1.02 + plus)) + 800);
   // ralenti : de temps en temps, une periode de la voix est redite, avec un fondu
   let q = 0, w = 0, dette = 0;
   while (q < n) {
     const c = Math.min(600, n - q);
-    copier(s, a + q, x, w, c); q += c; w += c; dette += c / 24;
+    copier(s, a + q, x, w, c); q += c; w += c; dette += c * plus;
     if (dette < 80 || q + 560 > n || q < 560) continue;
     let mieux = -1e30, L = 64;
     for (let l = 64; l <= 260; l += 4) { const k = ressemblance(s, a + q, l); if (k > mieux) { mieux = k; L = l; } }
     for (let l = L - 3; l <= L + 3; l++) { const k = ressemblance(s, a + q, l); if (k > mieux) { mieux = k; L = l; } }
     fondre(s, a + q, L, x, w); w += 160; q += 160 - L; dette -= L;
   }
-  const g = 3000 / 32768 / Math.sqrt(m ? e / m : 160000), r = new Int16Array(w), F = [filtre("haut", 170, 0.707, 0), filtre("bas", 4400, 0.707, 0), filtre("bosse", 2000, 1.8, 2)];
+  const g = 3000 / 32768 / Math.sqrt(m ? e / m : 160000), r = new Int16Array(w), F = [filtre("haut", o.bas || 170, 0.707, 0), filtre("bas", o.haut || 4400, 0.707, 0), filtre("bosse", 2000, 1.8, o.bosse === undefined ? 2 : o.bosse)];
   for (let i = 0; i < 640 && i < w; i++) x[i] *= (i / 640) ** 2 * (3 - i / 320);
   for (let i = 0; i < 960 && i < w; i++) x[w - 1 - i] *= (i / 960) ** 2 * (3 - i / 480);
   let niveau = 0, gain = 3.3 * g;
@@ -203,8 +249,11 @@ async function servir(request, env) {
   if (fixe && p.length === 3) { const o = octets(fixe); return new Response(o, { headers: { ...h, "Content-Type": "audio/mpeg", "Content-Length": String(o.length) } }); }
   let texte = "";
   try { texte = new TextDecoder().decode(octets((p[3] || "").replace(/\.wav$/, "").replace(/-/g, "+").replace(/_/g, "/"))); } catch (e) { /* adresse abimee */ }
-  if (!texte || (env.CODE || "").trim().length < 16 || p[2] !== await sceau(texte, env)) return new Response("Refusé", { status: 403 });
-  try { const o = wav(adoucir(ouvrir((await son(texte, env, true)).o))); return new Response(o, { headers: { ...h, "Content-Type": "audio/wav", "Content-Length": String(o.length) } }); } catch (e) { console.log("Son : " + e.message); return new Response("Son absent", { status: 502 }); }
+  if (!texte || (env.CODE || "").trim().length < 16 || !/^[0-9a-f]{32}$/.test(p[2])) return new Response("Refusé", { status: 403 });
+  const e2 = avecReglage(env, await reglage(env));
+  let brut = memoire.get(p[2]) || (env.TABLEAU && await env.TABLEAU.get("son:" + p[2], "arrayBuffer"));
+  if (!brut && p[2] !== await sceau(texte, e2)) return new Response("Refusé", { status: 403 });
+  try { if (!brut) brut = (await son(texte, e2, false)).o; const o = wav(adoucir(ouvrir(brut), e2.SON)); return new Response(o, { headers: { ...h, "Content-Type": "audio/wav", "Content-Length": String(o.length) } }); } catch (e) { console.log("Son : " + e.message); return new Response("Son absent", { status: 502 }); }
 }
 
 /** Met une phrase en fabrication, une seule fois par demande. */
@@ -601,12 +650,17 @@ export default {
       console.log("Son demandé : " + request.method + " " + s.status + " " + chemin.slice(0, 20) + " | " + (request.headers.get("user-agent") || "").slice(0, 60));
       return s;                                            // pour HEAD, Cloudflare n'envoie que les en-tetes
     }
-    if (request.method !== "POST") return new Response("Optimus est en ligne.");
     // seul Amazon connait l'adresse complete, avec le code : sans lui, rien n'est lu
     const code = (env.CODE || "").trim();
-    if (code.length < 16 || (chemin !== "/" + code && chemin !== "/" + code + "/tableau")) return new Response("Refusé", { status: 403 });
+    const reglageJson = request.method === "GET" && chemin === "/" + code + "/voix" ? JSON.stringify(await reglage(env)).replace(/</g, "\\u003c") : "null";
+    if (request.method === "GET" && code.length >= 16 && chemin === "/" + code + "/voix") return new Response(PAGE.replace("%VOIX%", voixHal(env).replace(/[^\w-]/g, "")).replace("%REGLAGE%", () => reglageJson), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex", "X-Frame-Options": "DENY" } });
+    if (request.method !== "POST") return new Response("Optimus est en ligne.");
+    if (code.length < 16 || !["", "/tableau", "/essai", "/reglage", "/creer"].some(x => chemin === "/" + code + x)) return new Response("Refusé", { status: 403 });
     let a;
     try { a = await request.json(); } catch (e) { return new Response("Demande illisible", { status: 400 }); }
+    if (chemin.endsWith("/essai")) return essayer(a, env);
+    if (chemin.endsWith("/reglage")) return regler(a, env);
+    if (chemin.endsWith("/creer")) return creer(a, env);
     if (chemin.endsWith("/tableau")) {
       if (!env.TABLEAU) return Response.json({ erreur: "Il manque l'espace de stockage TABLEAU dans Cloudflare" }, { status: 503 });
       const l = nettoyer(a.fiches);
@@ -629,6 +683,7 @@ export default {
     if (style && vue && !connue && env.TABLEAU && ctx) ctx.waitUntil(env.TABLEAU.put("interface-vue", "1").catch(() => {}));
     let hal = style && peut && !!(env.GEMINI || "").trim();
     if (hal && env.TABLEAU && await env.TABLEAU.get("hal-panne", "text")) hal = false;
+    if (hal) env = avecReglage(env, await reglage(env));
     const motif = !style || hal ? "" : !peut ? "l'interface Alexa Presentation Language n'est pas activée dans la skill" : !(env.GEMINI || "").trim() ? "il manque GEMINI dans Cloudflare" : "Alexa n'a pas pu jouer HAL il y a moins de dix minutes";
     if (motif) console.log("Voix de secours : " + motif);
     const fond = p => { if (ctx && ctx.waitUntil) ctx.waitUntil(p); };

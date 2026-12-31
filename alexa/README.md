@@ -27,4 +27,6 @@ Attention : le simulateur de la console Alexa agit sur la vraie maison, comme un
 
 Claude écrit la réponse, Gemini la dit phrase par phrase, le Worker adoucit le son et Alexa enchaîne les phrases. Dans la console Alexa, active « Alexa Presentation Language » (Build, Interfaces), puis « Save » et « Build skill » : sans cela, Alexa refuse les sons. Si Gemini est trop lent ou en panne, la voix Mathieu dit la même réponse. L'offre gratuite de Cloudflare prévoit 10 ms de calcul par demande : le premier son après une pause peut la dépasser un peu.
 
+Pour régler la voix : ouvre l'adresse d'Optimus suivie de ton code et de `/voix`. La page fait entendre une phrase avec ton prompt de style, crée une nouvelle voix d'après une description, et applique le réglage à Alexa. Cette adresse contient ton code : ne la partage pas.
+
 Essais, avec de faux appareils : `node essais/capteurs.mjs`, `node essais/ordres.mjs` et `node essais/hal.mjs`.
