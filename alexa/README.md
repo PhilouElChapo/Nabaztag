@@ -17,6 +17,7 @@ Une skill Alexa personnelle, hébergée gratuitement sur un Worker Cloudflare : 
 | `GEMINI` | secret, pour `HAL` | clef Gemini |
 | `VOIX_GEMINI` | texte, pour `HAL` | numéro `voice_…` d'une voix créée avec la même clef, ou le nom d'une voix de Gemini (`Charon` sans réglage) |
 | `IMAGE` | texte, facultatif | `animation` pour des barres rouges animées, ou adresse https d'une image PNG ou JPG, montrée à l'ouverture sur un appareil à écran |
+| `IMAGE_TEL` | texte, facultatif | image de la fiche dans l'appli Alexa du téléphone : `animation` (barres rouges, fixes) ou adresse https ; sans réglage, celle d'`IMAGE` |
 | `PRENOM` | texte, facultatif | dit dans la phrase d'accueil de `HAL` |
 | `METEO` | texte, facultatif | lieux dont on veut la météo, séparés par des virgules ; le premier sert quand la question ne dit pas où |
 | `WEB` | texte, facultatif | `non` pour interdire la recherche sur le web, facturée par Anthropic en plus de Claude |
