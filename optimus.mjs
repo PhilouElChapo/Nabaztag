@@ -664,10 +664,17 @@ const lieuxMeteo = env => (env.METEO || "").split(/[,;\n]/).map(x => x.trim()).f
 const simple = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]+/g, " ").trim();
 let ciels = { cle: "", quand: 0, texte: "" };
 
+/** Le service meteo reste parfois muet : un deuxieme essai part au bout de 0,7 s, le premier qui repond gagne. */
+async function insister(adresse) {
+  const un = ms => new Promise(f => setTimeout(f, ms)).then(() => fini ? null : fetch(adresse, { signal: AbortSignal.timeout(2200) }));
+  let fini = false;
+  try { return await Promise.any([un(0), un(700)].map(p => p.then(r => { if (!r || !r.ok) throw new Error("Météo : erreur " + (r ? r.status : "")); fini = true; return r; }))); } catch (e) { throw new Error("Météo : pas de réponse"); }
+}
+
 async function situer(nom, env) {
   const k = "lieu:" + simple(nom), connu = env.TABLEAU && await env.TABLEAU.get(k, "json");
   if (connu) return connu;
-  const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&format=json&name=" + encodeURIComponent(nom), { signal: AbortSignal.timeout(2500) });
+  const r = await insister("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&format=json&name=" + encodeURIComponent(nom));
   const x = r.ok && ((await r.json()).results || [])[0];
   if (!x) return null;
   const l = { nom: x.name, lat: x.latitude, lon: x.longitude };
@@ -693,8 +700,7 @@ async function meteo(env, cite) {
   if (garde2 && garde2.cle === cle && Date.now() - garde2.quand < 1800000) { ciels = garde2; return garde2.texte; }
   const l = (await Promise.all(noms.map(n => situer(n, env).catch(() => null)))).filter(Boolean);
   if (!l.length) return "";
-  const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + l.map(x => x.lat).join(",") + "&longitude=" + l.map(x => x.lon).join(",") + "&timezone=auto&forecast_days=5&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_gusts_10m_max", { signal: AbortSignal.timeout(3000) });
-  if (!r.ok) throw new Error("Météo : erreur " + r.status);
+  const r = await insister("https://api.open-meteo.com/v1/forecast?latitude=" + l.map(x => x.lat).join(",") + "&longitude=" + l.map(x => x.lon).join(",") + "&timezone=auto&forecast_days=5&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_gusts_10m_max");
   const j = await r.json(), tous = Array.isArray(j) ? j : [j], ciel = c => CIEL[c] || "temps variable", e = x => Math.round(x);
   const texte = tous.map((x, i) => {
     const c = x.current, d = x.daily, h = x.hourly;
