@@ -45,6 +45,15 @@ Pour régler la voix : ouvre l'adresse d'Optimus suivie de ton code et de `/voix
 
 Essais, avec de faux appareils : `node essais/capteurs.mjs`, `node essais/ordres.mjs`, `node essais/hal.mjs` et `node essais/videos.mjs`.
 
-## Vidéos YouTube
+## Vidéos et applis de la télé
 
-« Lance une vidéo de… », « montre-moi la bande-annonce de… » : Optimus cherche, annonce la première, et l'ouvre sur la télé après un « oui ». « La suivante » passe à une autre. La variable facultative `VIDEO` donne les applis à essayer, dans l'ordre, séparées par des virgules ; par défaut SmartTube, puis l'appli proposée par la télé. La page /voix montre si la télé a refusé. `WEB=non` coupe aussi cette fonction.
+« Lance une vidéo de… » : Optimus cherche sur YouTube, annonce trois titres, et ouvre celui qu'on choisit (« oui » pour le premier, « la deuxième », « celle de Berlin », « la suite »). « Ouvre myCANAL », « lance Prime Vidéo », Netflix, Disney+ ou YouTube : il ouvre l'appli après un « oui ». Selon les télés, l'ouverture peut être refusée ; la page /voix le montre.
+
+Variables facultatives :
+- `VIDEO` : applis à essayer pour les vidéos, dans l'ordre, séparées par des virgules ; par défaut SmartTube, puis l'appli proposée par la télé.
+- `APPLIS` : autres applis, comme `Molotov=tv.molotov.app ; Autre=nom.du.paquet`.
+- `PROFIL` : `qui tu es ; ta ville ; ta deuxième ville`, comme `signe Balance ; Annecy ; Lyon`. La première ville sert quand la question n'en nomme aucune ; Optimus propose ensuite l'autre.
+- `MODELE_FORT` : le Claude qui reprend une question quand le premier a échoué ; par défaut `claude-sonnet-5-6`.
+- `WEB=non` coupe les recherches, les vidéos et cette reprise.
+
+La page /voix garde une semaine les quarante dernières phrases, avec un filtre sur les échecs.
