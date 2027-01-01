@@ -211,11 +211,12 @@ internal fun PageCarte(nom: String, depart: Pair<Double, Double>?, rayon: Int, f
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
+        val moitie = maxHeight * 0.5f
         if (maxWidth > maxHeight) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             carte(Modifier.weight(1f).fillMaxHeight())
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { recherche(); fin() }
         } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.heightIn(max = maxHeight * 0.5f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { recherche() }
+            Column(Modifier.heightIn(max = moitie).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { recherche() }
             carte(Modifier.weight(1f).fillMaxWidth())
             fin()
         }
