@@ -97,6 +97,8 @@ internal fun ReglagesArrivees(p: Pilote) = Carte("Arrivées") {
     var vu by remember { mutableIntStateOf(0) }
     var cherche by remember { mutableStateOf(false) }
     var choixMusique by remember { mutableStateOf(false) }
+    var carte by remember { mutableStateOf(false) }
+    var surPlace by remember { mutableStateOf(false) }          // l'autorisation est demandee pour enregistrer l'endroit ou l'on est
     val e = lieux.first { it.numero == numero }
     fun changer(f: (Endroit) -> Endroit) {
         lieux = lieux.map { if (it.numero == numero) f(it) else it }
@@ -108,14 +110,14 @@ internal fun ReglagesArrivees(p: Pilote) = Carte("Arrivées") {
         val l = try { Arrivees.ici(c) } finally { cherche = false }
         if (l == null) p.messages.showSnackbar("Position introuvable : allume la localisation du téléphone et approche-toi d'une fenêtre")
         else {
-            changer { it.copy(position = Stockage.chiffrerPosition(l.latitude, l.longitude), precision = l.accuracy.toInt(), actif = true) }
+            changer { it.copy(position = Stockage.chiffrerPosition(l.latitude, l.longitude), precision = l.accuracy.toInt().coerceAtLeast(1), actif = true) }
             Arrivees.regler(c)
             p.messages.showSnackbar("Emplacement enregistré, à ${l.accuracy.toInt()} m près")
         }
     }
     val demanderPrecise = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         vu++
-        if (r[Manifest.permission.ACCESS_FINE_LOCATION] == true) reperer()
+        if (r[Manifest.permission.ACCESS_FINE_LOCATION] == true) { if (surPlace) reperer() }
         else p.faire { p.messages.showSnackbar("Il faut la position exacte pour reconnaître un lieu") }
     }
     val demanderToujours = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> vu++; if (ok) appliquer() }
@@ -132,27 +134,36 @@ internal fun ReglagesArrivees(p: Pilote) = Carte("Arrivées") {
         Text(
             when {
                 cherche -> "Recherche de ta position, jusqu'à 25 secondes…"
-                e.position.isEmpty() -> "Emplacement : pas encore enregistré. Va sur place, puis touche le bouton."
+                e.position.isEmpty() -> "Emplacement : pas encore enregistré. Choisis-le sur la carte, ou touche « Je suis ici » une fois sur place."
+                e.precision == 0 -> "Emplacement choisi sur la carte."
                 else -> "Emplacement enregistré, à ${e.precision} m près."
             }, fontWeight = FontWeight.Bold
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !cherche, onClick = {
                 if (precise) reperer() else {
+                    surPlace = true
                     demanderPrecise.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }
             }) { Text("Je suis ici : enregistrer") }
+            OutlinedButton(onClick = { carte = true }) { Text("Choisir sur la carte") }
             if (e.position.isNotEmpty()) TextButton(onClick = {
                 Stockage.position(e)?.let { (la, lo) ->
                     val u = Uri.parse(String.format(Locale.US, "geo:%f,%f?q=%f,%f", la, lo, la, lo))
                     try { c.startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: ActivityNotFoundException) { p.faire { p.messages.showSnackbar("Aucune appli de cartes sur ce téléphone") } }
                 }
-            }) { Text("Voir sur la carte") }
+            }) { Text("Ouvrir dans ton appli de cartes") }
         }
         if (e.position.isNotEmpty() && !toujours) {
-            Text("Il manque une autorisation : dans la page d'Android, choisis « Toujours autoriser ». Sinon rien ne se passe quand l'appli est fermée.", color = MaterialTheme.colorScheme.error)
+            Text("Il manque une autorisation : accepte la position exacte, puis choisis « Toujours autoriser ». Sinon rien ne se passe quand l'appli est fermée.", color = MaterialTheme.colorScheme.error)
             Button(onClick = {
-                val encore = Build.VERSION.SDK_INT >= 29 && precise && Stockage.positionDemandes < 2
+                if (!precise && Stockage.positionDemandes < 2) {          // lieu choisi sur la carte : la position n'a encore jamais ete demandee
+                    surPlace = false
+                    Stockage.positionDemandes++
+                    demanderPrecise.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                    return@Button
+                }
+                val encore = Build.VERSION.SDK_INT >= 29 && precise && Stockage.positionDemandes < 3
                 Stockage.positionDemandes++
                 if (encore) demanderToujours.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                 else c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null)))
@@ -174,6 +185,11 @@ internal fun ReglagesArrivees(p: Pilote) = Carte("Arrivées") {
         Button(enabled = !p.occupe, onClick = { p.lancer { Arrivees.jouer(e, essai = true) } }) { Text("Essayer maintenant") }
     }
     Text("Tes deux emplacements restent chiffrés sur ce téléphone. Le lapin ne dit rien quand il dort, ni deux fois en une demi-heure.", style = MaterialTheme.typography.bodySmall)
+    if (carte) ChoixSurCarte(e.nom.ifBlank { "Lieu ${e.numero}" }, Stockage.position(e), e.rayon, { carte = false }) { la, lo ->
+        carte = false
+        changer { it.copy(position = Stockage.chiffrerPosition(la, lo), precision = 0, actif = true) }
+        p.faire { p.messages.showSnackbar(Arrivees.regler(c) ?: "Emplacement enregistré") }
+    }
     if (choixMusique) {
         var sons by remember { mutableStateOf(Stockage.jingles) }
         LaunchedEffect(Unit) { if (p.pret) Terrier.jingles().let { if (it.isNotEmpty()) { sons = it; Stockage.jingles = it } } }

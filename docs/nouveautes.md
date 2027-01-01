@@ -1,5 +1,9 @@
 # Nouveautés de Nabaztag+
 
+## 0.3.2
+
+- Arrivées : un lieu se choisit aussi sur une carte, sans y être. Cherche une adresse ou fais glisser la carte sous l'épingle ; le cercle montre la distance choisie.
+
 ## 0.3.1
 
 - Nouvelle extension « Home Assistant », éteinte au départ : une adresse et un jeton. Lampes, prises, volets, serrures, scènes, chauffages et capteurs arrivent dans l'onglet Maison.

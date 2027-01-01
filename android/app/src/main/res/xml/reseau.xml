@@ -12,6 +12,7 @@
         <domain includeSubdomains="true">tuyacn.com</domain>
         <domain includeSubdomains="true">tuyain.com</domain>
         <domain includeSubdomains="true">open-meteo.com</domain>
+        <domain includeSubdomains="true">openstreetmap.org</domain>
         <domain includeSubdomains="true">github.com</domain>
         <domain includeSubdomains="true">githubusercontent.com</domain>
     </domain-config>

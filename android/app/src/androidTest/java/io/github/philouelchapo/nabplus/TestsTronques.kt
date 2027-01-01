@@ -152,9 +152,10 @@ class TestsTronques {
         attendre()
         verifier(nom)
         // quelques ecrans gardes en image : un essai vert ne dit pas si c'est beau
-        val image = listOf("Maison", "Fiche d'un radiateur", "Fiche d'un volet", "Confirmation", "Notifications", "Arrivées", "Musique", "Home Assistant", "Autre", "Appareil par adresse").indexOfFirst { nom.startsWith("$it (") }
+        val image = listOf("Maison", "Fiche d'un radiateur", "Fiche d'un volet", "Confirmation", "Notifications", "Arrivées", "Musique", "Home Assistant", "Autre", "Appareil par adresse", "Carte du lieu").indexOfFirst { nom.startsWith("$it (") }
         val cadre = if ("paysage" in nom) "p" else "t"
         val teinte = if ("sombre" in nom) "s" else "c"
+        if (image == 10) Thread.sleep(6000)           // le temps de recevoir le fond de carte
         if (image >= 0) shell("screencap -p /sdcard/nab_$image$cadre$teinte.png")
         // le bas des ecrans qui defilent
         val d = regle.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)).fetchSemanticsNodes(atLeastOneRootRequired = false)
@@ -206,6 +207,7 @@ class TestsTronques {
             "Fiche d'un volet" to { Avec(null) { FicheOuverte(it, volet, listOf(volet), {}) {} } },
             "Confirmation" to { FenetreConfirmation((1..12).joinToString("\n") { "Radiateur chambre $it : hors gel" }) {} },
             "Choix d'un geste" to { ChoixGeste("Deux appuis longs", Geste("webhook"), stations.take(3), {}) {} },
+            "Carte du lieu" to { PageCarte("Maison", 48.8584 to 2.2945, 200, {}, { _, _ -> }) },
             "Home Assistant" to { Avec(null) { p -> Page { ReglagesHome(p) } } },
             "Autre" to { Avec(null) { p -> Page { ReglagesAutre(p) } } },
             "Appareil par adresse" to { FicheAutre(Stockage.autres[0], true, {}, {}) {} },

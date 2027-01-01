@@ -126,6 +126,19 @@ class TestsLecture {
         assertTrue(lireHome("<html>").isEmpty())
     }
 
+    @Test fun projectionDeLaCarte() {
+        for ((la, lo) in listOf(48.8584 to 2.2945, -33.86 to 151.2, 0.0 to -0.1, 64.1 to -21.9)) {
+            assertEquals(la, enLatitude(enY(la)), 1e-9); assertEquals(lo, enLongitude(enX(lo)), 1e-9)
+        }
+        // la tour Eiffel, d'apres la documentation d'OpenStreetMap : 16/33185/22545
+        val (x, y) = enX(2.2945) to enY(48.8584)
+        assertEquals(33185 to 22545, (x * 65536).toInt() to (y * 65536).toInt())
+        val l = tuilesVisibles(x, y, 16, 256.0, 1000, 700)
+        assertTrue(Tuile(16, 33185, 22545) in l && l.size in 12..24)
+        assertTrue("jamais au-dela des poles", tuilesVisibles(0.5, 0.0, 3, 256.0, 500, 2000).all { it.y in 0..7 })
+        assertTrue(tuilesVisibles(x, y, 16, 256.0, 0, 0).size == 1)
+    }
+
     @Test fun adressesWeb() {
         for (a in listOf("http://192.168.1.10:8123", "https://maison.exemple.fr", "http://homeassistant.local:8123/api/")) assertTrue(a, adresseWeb(a))
         for (a in listOf("", "maison.fr", "ftp://a.fr", "http://", "https://a b.fr", "javascript:x", "https://moi:mdp@a.fr")) assertFalse(a, adresseWeb(a))
