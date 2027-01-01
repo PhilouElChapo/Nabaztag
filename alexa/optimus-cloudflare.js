@@ -377,7 +377,7 @@ function animation(photo, actif) {
     mainTemplate: { parameters: ["payload"], items: [{ type: "Frame", width: "100vw", height: "100vh", backgroundColor: "#050505", items: [{ type: "Container", width: "100vw", height: "100vh", alignItems: "center", justifyContent: "center",
       items: photo ? [
         { type: "Image", source: photo, width: "100vw", height: "100vh", scale: "best-fit", align: "center", position: "absolute", top: "0dp", left: "0dp" },          // la photo reste telle quelle
-        { type: "Container", direction: "row", alignItems: "center", justifyContent: "center", width: "100vw", height: "64dp", position: "absolute", bottom: "12dp", left: "0dp", items: barres }] :
+        { type: "Container", direction: "row", alignItems: "center", justifyContent: "center", width: "100vw", height: "64dp", position: "absolute", bottom: "76dp", left: "0dp", items: barres }] :
         [{ type: "Container", direction: "row", alignItems: "center", height: "320dp", items: barres }] }] }] } };
 }
 
