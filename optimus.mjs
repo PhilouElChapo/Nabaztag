@@ -555,7 +555,7 @@ async function claude(consigne, env, depart, fil, temps) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", signal: AbortSignal.timeout(env.LONG ? 20000 : Math.max(1000, 7000 - (Date.now() - depart))),
     headers: { "x-api-key": (env.CLAUDE || "").trim(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: 1500, ...(fil ? { stream: true, ...(fil.reflechir ? {} : { thinking: { type: "disabled" } }) } : {}), ...(temps ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 1, user_location: { type: "approximate", country: env.PAYS || "FR", timezone: env.FUSEAU || "Europe/Paris" } }], ...(temps.force ? { tool_choice: { type: "tool", name: "web_search" } } : {}) } : {}), messages: [{ role: "user", content: consigne }] })
+    body: JSON.stringify({ model: env.MODELE || "claude-haiku-5-5", max_tokens: env.FORT ? 3000 : 1500, ...(env.FORT ? { output_config: { effort: "low" } } : {}), ...(fil ? { stream: true, ...(fil.reflechir || env.FORT ? {} : { thinking: { type: "disabled" } }) } : {}), ...(temps ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: env.FORT ? 3 : 1, user_location: { type: "approximate", country: env.PAYS || "FR", timezone: env.FUSEAU || "Europe/Paris" } }], ...(temps.force && !env.FORT ? { tool_choice: { type: "tool", name: "web_search" } } : {}) } : {}), messages: [{ role: "user", content: consigne }] })
   });
   if (!r.ok) { console.log("Claude : erreur " + r.status); throw new Error(r.status === 401 ? "La clef Claude est refusée." : "Claude ne répond pas pour l'instant."); }
   if (fil && (r.headers.get("content-type") || "").includes("event-stream")) {
@@ -823,7 +823,7 @@ async function sujet(phrase, avant, env) {
 const profil = env => { const [qui, ...villes] = (env.PROFIL || "").split(";").map(x => x.trim()).filter(Boolean); return { qui: qui || "", villes: villes.slice(0, 2) }; };
 const court = x => simple(x).split(" ").slice(0, 2).join(" "), nomme = (phrase, villes) => villes.some(v => (" " + simple(phrase) + " ").includes(" " + court(v) + " "));
 /** Une reponse qui n'en est pas une : un Claude plus puissant reprend alors la question. */
-const SECHE = /je ne (dispose|possède|peux pas (acc|consult|v[ée]rif|cherch|vous (donner|dire|fournir|renseigner)|te (donner|dire)))|je n'ai pas (acc|de donn|d'info|cette info|trouv)|n'est pas une mesure|pas en mesure de|ne suis pas capable|hors de ma port[ée]e/i;
+const SECHE = /je ne (dispose|possède|peux pas (acc|consult|v[ée]rif|cherch|vous (donner|dire|fournir|renseigner)|te (donner|dire)))|je n'ai pas (acc|de donn|d'info|cette info|trouv|pu )|n'est pas une mesure|pas en mesure de|ne suis pas capable|hors de ma port[ée]e/i;
 /** Claude entoure parfois son JSON de texte, ou y oublie une barre : on garde la reponse quand meme. */
 function extraire(brut) {
   for (const x of [brut.slice(brut.indexOf("{"), brut.lastIndexOf("}") + 1), ...(brut.match(/\{(?:[^{}]|\{[^{}]*\})*\}/g) || []).reverse()]) try { const o = JSON.parse(x); if (o && typeof o === "object" && ("dire" in o || "actions" in o)) return o; } catch (e) { /* suivant */ }
@@ -894,7 +894,7 @@ async function comprendre(phrase, avant, env, depart, ordre, style, temps, fil) 
   if (horsMaison && env.WEB !== "non" && sec(o) && !(o && Array.isArray(o.actions) && o.actions.length)) try {
     console.log("Reprise par un modèle plus puissant : " + phrase + " | " + String(brut).slice(0, 300));
     temps.force = 1;
-    const x = extraire(await claude(consigne(phrase, avant, env, { capteurs: [], pannes: [], cache: true }, { fiches: [] }, style, "", "", true, moi), { ...env, MODELE: env.MODELE_FORT || "claude-sonnet-5-6" }, depart, fil, temps));
+    const x = extraire(await claude(consigne(phrase, avant, env, { capteurs: [], pannes: [], cache: true }, { fiches: [] }, style, "", "", true, moi), { ...env, FORT: true, MODELE: env.MODELE_FORT || "claude-sonnet-5-6" }, depart, fil, temps));
     temps.reprise = Date.now() - depart; if (x && String(x.dire || "").trim()) { o = x; o.actions = []; }
   } catch (e) { console.log("Reprise : " + e.message); } finally { delete temps.force; }
   if (!o) return { dire: "Je n'ai pas bien compris, répète.", rate: true, seul: true };
@@ -903,7 +903,7 @@ async function comprendre(phrase, avant, env, depart, ordre, style, temps, fil) 
   if (actions.length) return { dire: question(actions, tab.fiches), actions, alarme: actions.some(a => alarme(tab.fiches.find(f => f.source + ":" + f.id === a.cle))) };
   if (Array.isArray(o.actions) && o.actions.length) return { dire: "Je ne peux pas faire ça avec cet appareil.", rate: true, seul: true };
   const d = String(o.dire || "").trim();
-  if (d && ici && moi.villes[1] && !o.impossible && !d.endsWith("?") && (seul || (o.ville === true && horsMaison))) return aussi(d);
+  if (d && ici && moi.villes[1] && !o.impossible && !SECHE.test(d) && !d.endsWith("?") && (seul || (o.ville === true && horsMaison))) return aussi(d);
   return d ? { dire: d, rate: o.impossible === true } : { dire: "Je n'ai pas bien compris, répète.", rate: true, seul: true };
 }
 
@@ -918,7 +918,7 @@ const LANCE_LA = /^(lance|mets|joue|montre)( la| moi [çc]a| [çc]a| la vid[ée]
 /** Un titre est ecrit par n'importe qui : on n'en garde que de quoi le lire a voix haute. */
 const titreDit = x => { const y = String(x || "").replace(/ - YouTube$/, "").replace(/[^\p{L}\p{N} ',-]+/gu, " ").replace(/\s+/g, " ").replace(/^[ ,-]+|[ ,-]+$/g, ""); return y.length <= 70 ? y : y.slice(0, 70).replace(/ \S*$/, ""); };
 const RANGS = ["première", "deuxième", "troisième", "quatrième", "cinquième", "sixième", "septième", "huitième", "neuvième"], PAGE_VIDEOS = 3;
-const bref = x => x.length <= 52 ? x : x.slice(0, 52).replace(/ \S*$/, "");
+const bref = x => (x.length <= 52 ? x : x.slice(0, 52).replace(/ \S*$/, "")).replace(/[ ,-]+$/, "");
 /** Trois titres a la fois, a partir du rang i. Un seul resultat : HAL demande simplement s'il le lance. */
 function annonce(l, i) {
   const videos = { l, i, attend: true, quand: Date.now() };
@@ -1101,7 +1101,7 @@ export default {
     const fond = p => { if (ctx && ctx.waitUntil) ctx.waitUntil(p); };
     const c = { env, depart, hal, style, fond, motif, vue, temps: {}, sons: new Map(), systeme: (a.context || {}).System, demande: r.requestId, origine: adresse.origin };
     // les quarante dernieres phrases, telles qu'Alexa les a entendues, gardees une semaine ; visibles sur la page /voix
-    const noter = (intention, entendu, reponse, rate) => { if (env.TABLEAU) fond((async () => { const l = await env.TABLEAU.get("entendu", "json") || []; await env.TABLEAU.put("entendu", JSON.stringify([{ quand: Date.now(), intention, entendu, reponse: String(reponse).slice(0, 300), ...(rate || /^(désolé|refusé|aucune appli|cette télé n)/.test(reponse) ? { rate: 1 } : {}) }, ...l].slice(0, 40)), { expirationTtl: 604800 }); })().catch(() => {})); };
+    const noter = (intention, entendu, reponse, rate) => { if (env.TABLEAU) fond((async () => { const l = await env.TABLEAU.get("entendu", "json") || []; await env.TABLEAU.put("entendu", JSON.stringify([{ quand: Date.now(), intention, entendu, reponse: String(reponse).slice(0, 300), ...(rate || SECHE.test(reponse) || /^(désolé|refusé|aucune appli|cette télé n)/.test(reponse) ? { rate: 1 } : {}) }, ...l].slice(0, 40)), { expirationTtl: 604800 }); })().catch(() => {})); };
     if (r.type === "Alexa.Presentation.APL.UserEvent") {
       const x = (Array.isArray(r.arguments) ? r.arguments : []).map(y => String(y).slice(0, 80));
       if (x[0] !== "video") return vide();
