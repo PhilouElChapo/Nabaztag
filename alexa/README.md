@@ -43,4 +43,8 @@ Claude écrit la réponse, Gemini la dit phrase par phrase, le Worker adoucit le
 
 Pour régler la voix : ouvre l'adresse d'Optimus suivie de ton code et de `/voix`. La page fait entendre une phrase avec ton prompt de style, crée une nouvelle voix d'après une description, applique le réglage à Alexa et refait les phrases enregistrées. Cette adresse contient ton code : ne la partage pas.
 
-Essais, avec de faux appareils : `node essais/capteurs.mjs`, `node essais/ordres.mjs` et `node essais/hal.mjs`.
+Essais, avec de faux appareils : `node essais/capteurs.mjs`, `node essais/ordres.mjs`, `node essais/hal.mjs` et `node essais/videos.mjs`.
+
+## Vidéos YouTube
+
+« Lance une vidéo de… », « montre-moi la bande-annonce de… » : Optimus cherche, annonce la première, et l'ouvre sur la télé après un « oui ». « La suivante » passe à une autre. La variable facultative `VIDEO` donne les applis à essayer, dans l'ordre, séparées par des virgules ; par défaut SmartTube, puis l'appli proposée par la télé. La page /voix montre si la télé a refusé. `WEB=non` coupe aussi cette fonction.
