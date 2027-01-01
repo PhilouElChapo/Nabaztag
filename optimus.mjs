@@ -1131,5 +1131,4 @@ export default {
     return rendre({ texte: "Je n'ai pas compris. Commence par : dis-moi, ou donne-moi.", ouvert: true, dave: true, seul: true }, c);
   }
 };
-
-export { chercherVideos };
+export { chercherVideos, comprendre, sujet, demandeVideo };
