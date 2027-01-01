@@ -945,7 +945,7 @@ const OFFRE = /(je (la|le|les) (lance|diffuse|affiche|ouvre)|(que je|dois-je|pui
 // ---- applis de la television
 const LANCE_APPLI = /(?<![a-zà-ÿ])(lance|ouvre|mets|mettre|d[ée]marre|affiche|va sur|passe sur|bascule|allume)/i;
 // Alexa refuse une adresse « intent: » (essai reel du 1er janvier 2027) : chaque appli est appelee par une adresse qu'elle declare elle-meme
-const APPLIS = [[/prime( vid[ée]o)?(?![a-zà-ÿ])|amazon/i, "Prime Vidéo", "https://app.primevideo.com"], [/(?<![a-zà-ÿ])(my|ma[iy]|maille|mail|mais|mes|mon|m[ée]) ?canal|canal ?(\+|plus)|(?<![a-zà-ÿ])canal$/i, "Canal Plus", "mycanaltvlauncher://com.canal.android.canal/startapp,tvchannels://com.canal.android.canal,https://www.canalplus.com"],
+const APPLIS = [[/prime( vid[ée]o)?(?![a-zà-ÿ])|amazon/i, "Prime Vidéo", "amzn://firebat/landing,firebat://landing-v2,https://app.primevideo.com/landing"], [/(?<![a-zà-ÿ])(my|ma[iy]|maille|mail|mais|mes|mon|m[ée]) ?canal|canal ?(\+|plus)|(?<![a-zà-ÿ])canal$/i, "Canal Plus", "mycanaltvlauncher://com.canal.android.canal/startapp,tvchannels://com.canal.android.canal,https://www.canalplus.com"],
   [/netflix/i, "Netflix", "netflix://,https://www.netflix.com/title"], [/disney/i, "Disney Plus", "https://www.disneyplus.com"], [/smart ?tube/i, "Smart Tube", "vnd.youtube.launch://www.youtube.com"], [/you ?tube/i, "YouTube", "vnd.youtube.launch://www.youtube.com"]];
 /** APPLIS, facultatif : « Arte=arte://display ; Molotov=tv.molotov.app » en ajoute, par une adresse ou par un nom de paquet. */
 function appliDemandee(phrase, env) {
@@ -954,7 +954,9 @@ function appliDemandee(phrase, env) {
   // « lance youtube » ouvre l'appli ; « cherche du jazz sur youtube » cherche une video
   const seul = /^((peux[- ]tu|tu peux|pouvez[- ]vous|lance[rz]?|ouvr(e|ir|ez)|mets|mettre|d[ée]marrer?|affiche|va|allume|passe|moi|sur|l'appli(cation)?|l'|la|le|hal|s'il (te|vous) pla[iî]t)\s*)+(you ?tube|smart ?tube)[ .]*$/i.test(phrase.trim());
   const a = [...plus, ...APPLIS].find(x => x[0].test(phrase.trim()) && (seul || !/tube/i.test(x[1])));
-  return a ? { nom: a[1], adresses: a[2] } : null;
+  // « lance prime video essai deux » : commence a la deuxieme adresse, quand la premiere s'ouvre mal
+  const k = a && /essai\s+(deux|2|trois|3)[ .]*$/i.exec(phrase), l = a ? a[2].split(",") : [];
+  return a ? { nom: a[1], adresses: (k ? l.slice(Math.min(/deux|2/i.test(k[1]) ? 1 : 2, l.length - 1)) : l).join(",") } : null;
 }
 
 /** Claude cherche sur YouTube ; les adresses viennent des resultats, jamais de sa memoire, et YouTube confirme que chaque video existe. */
