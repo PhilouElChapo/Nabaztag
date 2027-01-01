@@ -33,7 +33,7 @@ for (const style of ["", "HAL"]) {
   if (style) ok(n + " : sans reponse, rien n'est fait", !!x.reprompt);
   x = await post(OUI, tele, e);
   const d = x.directives && x.directives.find(y => y.type === "Alexa.Presentation.APL.RenderDocument"), s = JSON.stringify(d || "");
-  ok(n + " : oui, la premiere s'ouvre", s.includes("watch?v=bbbbbbbbbbb") && s.indexOf("org.smarttube.stable") < s.indexOf("com.teamsmart") && s.indexOf("com.teamsmart") < s.indexOf('"https://www.youtube') && !("shouldEndSession" in x), s.slice(0, 300));
+  ok(n + " : oui, la premiere s'ouvre", s.includes("vnd.youtube://bbbbbbbbbbb") && s.indexOf("vnd.youtube://") < s.indexOf('"https://www.youtube.com/watch?v=bbbbbbbbbbb') && !s.includes("intent:") && !("shouldEndSession" in x), s.slice(0, 300));
   ok(n + " : attend la fin de la phrase", d && d.document.onMount[0].commands[0].delay > 1500);
   x = await post(OUI, tele, e); ok(n + " : un deuxieme oui ne relance rien", !ouvre(x));
 }
@@ -56,11 +56,16 @@ ses = V(["a"]); ses.videos.l[0].id = "x;rm"; x = await post(OUI); ok("adresse ma
 texteClaude = '{"dire":"Le troisième concert est celui de Montréal. Je le lance sur la télévision ?","actions":[]}'; ses = {}; x = await post(I("DemandeIntent", "phrase", "celui de montréal")); ok("fausse proposition : vraie recherche", ses.videos && ses.videos.l.length === 2, dit(x));
 // applis
 texteClaude = "";
-for (const [nm, k, p, q] of [["Conversation", "libre", "peux tu lancer amazon prime", "com.amazon.firebat"], ["OrdreLance", "phrase", "mycanal", "com.canal.android.canal"], ["OrdreOuvre", "phrase", "canal plus", "com.canal.android.canal"], ["OrdreLance", "phrase", "prime vidéo", "com.amazon.firebat"], ["OrdreLance", "phrase", "mais canal", "com.canal.android.canal"], ["OrdreOuvre", "phrase", "netflix", "com.netflix.ninja"], ["OrdreOuvre", "phrase", "youtube", "com.amazon.firetv.youtube"]]) {
-  ses = {}; x = await post(I(nm, k, p)); const q1 = !ouvre(x) && /ouvre .*\?/.test(dit(x)) && ses.appli; x = await post(OUI); ok("appli : " + p, q1 && JSON.stringify(x.directives || "").includes(q), dit(x));
+for (const [nm, k, p, q] of [["Conversation", "libre", "peux tu lancer amazon prime", "https://app.primevideo.com"], ["OrdreLance", "phrase", "mycanal", "mycanaltvlauncher://com.canal.android.canal/startapp"], ["OrdreOuvre", "phrase", "canal plus", "tvchannels://com.canal.android.canal"], ["OrdreLance", "phrase", "prime vidéo", "https://app.primevideo.com"], ["OrdreLance", "phrase", "canal", "mycanaltvlauncher://"], ["OrdreOuvre", "phrase", "netflix", "netflix://"], ["OrdreOuvre", "phrase", "youtube", "vnd.youtube.launch://"]]) {
+  ses = {}; x = await post(I(nm, k, p)); const q1 = !ouvre(x) && /lance .*\?/.test(dit(x)) && ses.appli; x = await post(OUI); ok("appli : " + p, q1 && JSON.stringify(x.directives || "").includes(q), dit(x));
 }
 ses = {}; await post(I("OrdreLance", "phrase", "mycanal")); x = await post(I("AMAZON.NoIntent")); ok("appli : non", !ouvre(x) && !ses.appli);
-ses = {}; x = await post(I("OrdreLance", "phrase", "molotov"), tele, { ...env, APPLIS: "Molotov=tv.molotov.app" }); ok("appli ajoutee", ses.appli && ses.appli.paquets === "tv.molotov.app", dit(x));
+ses = {}; x = await post(I("OrdreLance", "phrase", "molotov"), tele, { ...env, APPLIS: "Molotov=tv.molotov.app" }); ok("appli ajoutee", ses.appli && ses.appli.adresses === "tv.molotov.app", dit(x));
+x = await post(OUI, tele, { ...env, APPLIS: "Molotov=tv.molotov.app" }); ok("appli par paquet : sa page", JSON.stringify(x.directives).includes("amzn://apps/android?p=tv.molotov.app"));
+ses = {}; x = await post(I("OrdreLance", "phrase", "une vidéo")); ok("sans sujet : quelle video", dit(x).includes("Quelle vidéo") && ses.quelle && !ses.videos, dit(x));
+x = await post(I("DemandeIntent", "phrase", "la patrouille de france")); ok("puis le sujet : cherche", demande.messages[0].content.includes("une vidéo sur la patrouille de france") && ses.videos && !ses.quelle, dit(x));
+ses = {}; x = await post(I("OrdreLance", "phrase", "une vidéo de moto")); ok("avec sujet : cherche tout de suite", !!ses.videos);
+ses = { appli: { nom: "X", adresses: "intent:#Intent;end,javascript:alert(1),file:///x,https://ok.fr", quand: Date.now() } }; x = await post(OUI); { const s = JSON.stringify(x.directives); ok("adresses dangereuses ecartees", s.includes("https://ok.fr") && !/intent:|javascript|file:/.test(s), s); }
 sites = []; ses = {}; x = await post(I("Conversation", "libre", "trouve une vidéo de test")); ok("rien trouve : le dit", dit(x).includes("aucune vidéo") && !ses.videos, dit(x));
 ses = {}; x = await post({ type: "Alexa.Presentation.APL.UserEvent", arguments: ["video", "refus", "org.smarttube.stable", "404"] }); ok("refus note, sans parler", JSON.stringify(x) === "{}" && JSON.parse(kv.get("entendu"))[0].reponse === "refusé : org.smarttube.stable (404)" && JSON.parse(kv.get("entendu"))[0].rate === 1, kv.get("entendu"));
 x = await post({ type: "Alexa.Presentation.APL.UserEvent", arguments: ["video", "echec"] }); ok("tout refuse : le dit", dit(x).includes("Aucune application"), JSON.stringify(x));
